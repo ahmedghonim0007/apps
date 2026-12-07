@@ -153,12 +153,9 @@ function renderApp() {
   }
   document.title = `${app.name} — ${STORE.name}`;
 
-  let hadDownload = false;
-  try { hadDownload = !!localStorage.getItem("dl:" + app.slug); } catch (e) {}
-  const label = hadDownload ? "تحديث" : "تثبيت";
-  const hint = hadDownload
-    ? "نزّلت التطبيق من هنا قبل كده، والزرار بيجيب أحدث نسخة"
-    : "التحميل بيبدأ على طول";
+  // الحالة بتيجي من الجهاز بس: مفيش localStorage ومفيش ذاكرة زيارة قديمة
+  const label = "تثبيت";
+  const hint = "التحميل بيبدأ على طول";
 
   const gallery = app.screenshots && app.screenshots.length
     ? `<div class="gallery" id="gallery">
@@ -205,7 +202,8 @@ function renderApp() {
 
       <p class="hint" id="btnHint">${app.minAndroid} · ${hint}</p>
       <p class="hint size-line" id="sizeLine" hidden></p>
-      <p class="fine">الصفحة مش بتعرف إذا كان التطبيق متثبت على تليفونك ولا لأ.</p>
+      <p class="fine" id="stateNote">الصفحة مش بتعرف إذا كان التطبيق متثبت على تليفونك ولا لأ.</p>
+      <p class="open-line"><a class="link-btn" href="open?a=${encodeURIComponent(app.slug)}">افتح التطبيق</a></p>
 
       <div class="uninstall">
         <h4>إلغاء التثبيت</h4>
@@ -265,32 +263,54 @@ function wireInstall(app) {
   const hintEl = $("#btnHint");
   if (!btn) return;
 
-  let state = "idle";
-
-  function setOpen() {
-    state = "open";
-    btn.innerHTML = `${OPEN}<span id="btnLabel">فتح</span>`;
-    btn.classList.add("btn-open");
-  }
-
-  function markDownloaded() {
-    try { localStorage.setItem("dl:" + app.slug, String(Date.now())); } catch (e) {}
-  }
+  let busy = false;
 
   btn.addEventListener("click", () => {
-    if (state === "open") {
-      openApp(app);
-      return;
-    }
+    if (busy) return;
+    busy = true;
     // تحميل واحد بس: المتصفح هو اللي بينزّل الملف، فالشريط اللي بيتحرك هو شريطه
     nativeDownload(app);
-    markDownloaded();
-    setOpen();
-    if (hintEl) hintEl.textContent = "التحميل بدأ في مدير التنزيلات. لما يخلص، ثبّته وبعدين اضغط فتح.";
+    setTimeout(() => { busy = false; }, 1500);
+    if (hintEl) hintEl.textContent = "التحميل بدأ في مدير التنزيلات. لما يخلص، ثبّته وبعدين اضغط «افتح التطبيق».";
   });
 
   const uninstall = $("#uninstallBtn");
   if (uninstall) uninstall.addEventListener("click", () => openAppSettings(app));
+
+  paintInstallState(app);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") paintInstallState(app);
+  });
+}
+
+/* حالة التثبيت من الجهاز نفسه، ولو الجهاز مش عارف نفضل على «تثبيت» */
+function paintInstallState(app) {
+  const label = $("#btnLabel");
+  const hintEl = $("#btnHint");
+  if (!label || !app.packageId) return;
+
+  const show = (installed) => {
+    const el = $("#btnLabel");
+    if (!el) return;
+    el.textContent = installed ? "تحديث" : "تثبيت";
+    if (installed && hintEl) hintEl.textContent = "التطبيق متثبت على الجهاز ده، والزرار بيجيب أحدث نسخة.";
+  };
+
+  if (!navigator.getInstalledRelatedApps) {
+    show(false);
+    return;
+  }
+  try {
+    navigator.getInstalledRelatedApps()
+      .then((list) => {
+        const pkg = String(app.packageId).toLowerCase();
+        const installed = (list || []).some((x) => String(x.id || "").toLowerCase() === pkg);
+        show(installed);
+      })
+      .catch(() => show(false));
+  } catch (e) {
+    show(false);
+  }
 }
 
 /* ---------- فتح التطبيق ---------- */
