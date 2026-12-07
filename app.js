@@ -203,7 +203,7 @@ function renderApp() {
       <p class="hint" id="btnHint">${app.minAndroid} · ${hint}</p>
       <p class="hint size-line" id="sizeLine" hidden></p>
       <p class="fine" id="stateNote">الصفحة مش بتعرف إذا كان التطبيق متثبت على تليفونك ولا لأ.</p>
-      <p class="open-line"><a class="link-btn" href="open?a=${encodeURIComponent(app.slug)}">افتح التطبيق</a></p>
+      <p class="open-line"><a class="link-btn" id="openLink" href="open?a=${encodeURIComponent(app.slug)}" target="_blank" rel="noopener">افتح التطبيق</a></p>
 
       <div class="uninstall">
         <h4>إلغاء التثبيت</h4>
@@ -258,6 +258,9 @@ function renderApp() {
 }
 
 /* ---------- زر التثبيت ---------- */
+// في الذاكرة بس: أي إعادة تحميل بتنسّى، فمفيش «تحديث» من زيارة قديمة
+let installedThisSession = false;
+let openedAt = 0;
 function wireInstall(app) {
   const btn = $("#installBtn");
   const hintEl = $("#btnHint");
@@ -277,9 +280,17 @@ function wireInstall(app) {
   const uninstall = $("#uninstallBtn");
   if (uninstall) uninstall.addEventListener("click", () => openAppSettings(app));
 
+  // لو ضغط «افتح التطبيق» والتطبيق فتح فعلًا، الصفحة بتختفي: ده دليل من الجهاز
+  const openLink = $("#openLink");
+  if (openLink) openLink.addEventListener("click", () => { openedAt = Date.now(); });
+
   paintInstallState(app);
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") paintInstallState(app);
+    if (document.visibilityState === "hidden") {
+      if (openedAt && Date.now() - openedAt < 15000) installedThisSession = true;
+    } else {
+      paintInstallState(app);
+    }
   });
 }
 
@@ -295,6 +306,11 @@ function paintInstallState(app) {
     el.textContent = installed ? "تحديث" : "تثبيت";
     if (installed && hintEl) hintEl.textContent = "التطبيق متثبت على الجهاز ده، والزرار بيجيب أحدث نسخة.";
   };
+
+  if (installedThisSession) {
+    show(true);
+    return;
+  }
 
   if (!navigator.getInstalledRelatedApps) {
     show(false);
