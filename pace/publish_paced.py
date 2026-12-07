@@ -13,8 +13,8 @@ PER_RUN = int(os.environ.get('PER_RUN', '3'))
 QUEUE = os.path.join(os.path.dirname(__file__), 'queue.json')
 
 
-def api(path, method='GET', data=None, raw=False, ctype='application/json'):
-    req = urllib.request.Request(f'{API}{path}', method=method,
+def api(path, method='GET', data=None, raw=False, ctype='application/json', host=None):
+    req = urllib.request.Request(f'{host or API}{path}', method=method,
                                  data=data,
                                  headers={'Authorization': f'token {TOKEN}',
                                           'Accept': 'application/vnd.github+json',
@@ -50,7 +50,7 @@ def _put(rid, body, name='reels.json'):
     for attempt in range(3):
         try:
             return api(f'/releases/{rid}/assets?name={name}', method='POST', data=body,
-                       ctype='application/json')
+                       ctype='application/json', host='https://uploads.github.com/repos/ahmedghonim0007/apps')
         except Exception as e:                      # retry, then restore
             last = e
             time.sleep(2 + attempt * 3)
