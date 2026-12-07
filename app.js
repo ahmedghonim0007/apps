@@ -118,10 +118,7 @@ function loadReleaseInfo(app) {
       const assets = Array.isArray(rel.assets) ? rel.assets : [];
       const asset =
         assets.find((a) => a.name === (app.assetName || "quran-rooms-arm64.apk")) || assets[0];
-      return {
-        version: String(rel.tag_name || "").replace(/^v/i, ""),
-        bytes: asset && asset.size ? asset.size : 0
-      };
+      return { bytes: asset && asset.size ? asset.size : 0 };
     })
     .catch(() => null);
 }
@@ -133,7 +130,6 @@ function paintRelease(app) {
     const sz = document.getElementById("vSize");
     const metaSize = document.getElementById("metaSize");
     const sizeLine = document.getElementById("sizeLine");
-    if (v && info.version) v.textContent = info.version;
     if (info.bytes) {
       if (sz) sz.textContent = mb(info.bytes);
       if (metaSize) metaSize.textContent = mb(info.bytes);
@@ -168,8 +164,10 @@ function renderApp() {
     ? `<div class="gallery" id="gallery">
          <div class="gallery-head"><h3>صور من التطبيق</h3><span class="gallery-hint">اسحب</span></div>
          <div class="shots">${app.screenshots
-           .map(
-             (s) => `<figure class="shot">
+           .map((s) =>
+             s.poster
+               ? `<figure class="shot poster"><img src="${s.src}" alt="${s.alt || app.name}" loading="lazy"></figure>`
+               : `<figure class="shot">
              <figcaption>${s.caption || ""}</figcaption>
              <div class="device"><img src="${s.src}" alt="${s.alt || app.name}" loading="lazy"></div>
            </figure>`
