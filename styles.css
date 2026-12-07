@@ -696,3 +696,127 @@ body.home .wrap {
 }
 body.home .section-title { margin-top: auto; }
 body.home .foot { margin-top: auto; padding-top: 30px; }
+
+/* ---------- اختيار النظام ---------- */
+.plat {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  margin-top: 16px;
+  padding: 4px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 15px;
+}
+.plat-tab {
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 11px;
+  background: none;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background-color .18s ease, color .18s ease, box-shadow .18s ease;
+}
+.plat-tab.is-on {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-sm);
+}
+.install .stats-3 { grid-template-columns: repeat(3, 1fr); }
+.install.plat-panel[hidden] { display: none; }
+.btn:disabled { opacity: .55; box-shadow: none; cursor: default; }
+
+/* ---------- التقييمات ---------- */
+.ratings .fine { margin-top: 2px; }
+.rate-sum { margin: 14px 0 4px; min-height: 46px; }
+.skel {
+  display: block;
+  width: 128px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+.sum-row { display: flex; align-items: center; gap: 14px; }
+.sum-avg {
+  font-size: 40px;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--text);
+  letter-spacing: -.5px;
+}
+.sum-side { display: flex; flex-direction: column; gap: 5px; }
+.sum-count { font-size: 12.5px; color: var(--muted); font-weight: 600; }
+.sum-empty { display: flex; align-items: baseline; gap: 10px; }
+.sum-empty b { font-size: 34px; font-weight: 800; line-height: 1; color: var(--muted); }
+.sum-empty span { font-size: 13.5px; color: var(--text-2); font-weight: 600; }
+.rate-un {
+  margin: 0;
+  padding: 13px 15px;
+  border-radius: 14px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+.stars { position: relative; display: inline-block; direction: ltr; line-height: 0; }
+.stars-base, .stars-fill { display: flex; gap: 3px; }
+.stars-base svg { width: 16px; height: 16px; display: block; fill: none; stroke: var(--line-strong); stroke-width: 1.7; }
+.stars-fill { position: absolute; top: 0; left: 0; overflow: hidden; white-space: nowrap; }
+.stars-fill svg { width: 16px; height: 16px; display: block; fill: #e0a33a; stroke: #e0a33a; stroke-width: 1.2; flex: none; }
+.stars-sm .st svg { width: 14px; height: 14px; display: block; fill: none; stroke: var(--line-strong); stroke-width: 1.7; }
+.stars-sm { display: flex; gap: 3px; }
+.stars-sm .st.on svg { fill: #e0a33a; stroke: #e0a33a; stroke-width: 1.2; }
+
+.reviews { display: grid; gap: 10px; margin: 14px 0 0; }
+.review {
+  padding: 13px 14px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface-2);
+}
+.review header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+.rev-name { font-size: 13.5px; font-weight: 700; color: var(--text); }
+.rev-date { font-size: 11.5px; color: var(--muted); }
+.review p { margin: 8px 0 0; font-size: 13.5px; line-height: 1.8; color: var(--text-2); white-space: pre-wrap; word-break: break-word; }
+
+.rate-form { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
+.rate-form h4 { margin: 0 0 10px; font-size: 13.5px; font-weight: 700; color: var(--text); }
+.stars-input { display: flex; gap: 6px; direction: ltr; margin-bottom: 12px; }
+.st-btn {
+  padding: 2px;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  line-height: 0;
+  border-radius: 6px;
+}
+.st-btn svg { width: 30px; height: 30px; display: block; fill: none; stroke: var(--line-strong); stroke-width: 1.6; transition: fill .12s ease, stroke .12s ease, transform .12s ease; }
+.st-btn.on svg { fill: #e0a33a; stroke: #e0a33a; stroke-width: 1.1; }
+.st-btn:active svg { transform: scale(.92); }
+.field {
+  display: block;
+  width: 100%;
+  margin-bottom: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 13px;
+  background: var(--bg-elev);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.7;
+  resize: vertical;
+}
+.field::placeholder { color: var(--muted); }
+.field:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+#rateMsg { margin-top: 10px; color: var(--text-2); }
