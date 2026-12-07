@@ -1,0 +1,34 @@
+name: pace-reels
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pace-reels
+  cancel-in-progress: false
+
+jobs:
+  pace:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Publish the next queued clips
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PER_RUN: '3'
+        run: python3 pace/publish_paced.py
+      - name: Save the queue back
+        run: |
+          git config user.email "actions@github.com"
+          git config user.name "pace-bot"
+          git add pace/queue.json
+          git diff --quiet --cached || git commit -m "pace: publish batch"
+          git push
