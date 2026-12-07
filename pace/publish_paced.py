@@ -10,6 +10,12 @@ REPO = 'ahmedghonim0007/apps'
 TOKEN = os.environ['GITHUB_TOKEN']
 API = f'https://api.github.com/repos/{REPO}'
 PER_RUN = int(os.environ.get('PER_RUN', '3'))
+_cfg = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'per_run.txt')
+if os.path.exists(_cfg):
+    try:
+        PER_RUN = int(open(_cfg).read().strip() or PER_RUN)
+    except Exception:
+        pass
 QUEUE = os.path.join(os.path.dirname(__file__), 'queue.json')
 
 
