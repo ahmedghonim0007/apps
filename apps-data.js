@@ -10,6 +10,10 @@ const STORE = {
 const APPS = [
   {
     slug: "quran-rooms",
+    // معرّف التطبيق في قاعدة تقييمات الموقع (Supabase)
+    ratingId: "quran-rooms",
+    // لينك نسخة الايفون (ويب اب) — بيتحط هنا لما يوصل، وأول ما يتكتب بيظهر الزرار
+    webApp: "",
     name: "غرف التلاوة",
     tagline: "قرآن وقرّاء وأذان وابتهالات وريلز في تطبيق واحد",
     icon: "icon.svg",
