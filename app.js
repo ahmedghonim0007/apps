@@ -152,11 +152,23 @@ function renderApp() {
     : "التحميل بيبدأ على طول";
 
   const gallery = app.screenshots && app.screenshots.length
-    ? `<div class="gallery">
-         <div class="gallery-head"><h3>صور من التطبيق</h3></div>
+    ? `<div class="gallery" id="gallery">
+         <div class="gallery-head"><h3>صور من التطبيق</h3><span class="gallery-hint">اسحب</span></div>
          <div class="shots">${app.screenshots
-           .map((s) => `<figure><img src="${s.src}" alt="${s.alt || app.name}" loading="lazy"></figure>`)
+           .map(
+             (s) => `<figure class="shot">
+             <figcaption>${s.caption || ""}</figcaption>
+             <div class="device"><img src="${s.src}" alt="${s.alt || app.name}" loading="lazy"></div>
+           </figure>`
+           )
            .join("")}</div>
+       </div>`
+    : "";
+
+  const whatsNew = app.whatsNew && app.whatsNew.length
+    ? `<div class="card block">
+         <h3>الجديد في هذا الإصدار</h3>
+         <ul class="changelog">${app.whatsNew.map((w) => `<li>${w}</li>`).join("")}</ul>
        </div>`
     : "";
 
@@ -191,6 +203,8 @@ function renderApp() {
     </div>
 
     ${gallery}
+
+    ${whatsNew}
 
     <div class="card block">
       <h3>عن التطبيق</h3>
