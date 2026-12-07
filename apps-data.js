@@ -12,7 +12,7 @@ const APPS = [
     slug: "quran-rooms",
     name: "غرف التلاوة",
     tagline: "غرف صوتية للقرآن الكريم — تلاوة وابتهالات وأذان",
-    icon: "icon-quran-rooms.png",
+    icon: "icon.svg",
     category: "ديني · صوت",
     version: "1.0.19",
     size: "38 ميجا",
