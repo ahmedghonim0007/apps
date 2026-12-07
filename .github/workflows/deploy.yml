@@ -1,0 +1,21 @@
+name: deploy-pages
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: stage site
+        run: |
+          mkdir -p dist
+          cp index.html app.html app.js apps-data.js styles.css icon.svg dist/
+          cp -r shots dist/shots
+          if [ -f 14-icon-quran-rooms.png ]; then cp 14-icon-quran-rooms.png dist/; fi
+      - uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy dist --project-name=ghonim --branch=main --commit-dirty=true
