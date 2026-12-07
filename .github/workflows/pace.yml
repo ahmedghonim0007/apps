@@ -23,7 +23,7 @@ jobs:
       - name: Publish the next queued clips
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PER_RUN: '3'
+          PER_RUN: '4'
         run: python3 pace/publish_paced.py
       - name: Save the queue back
         run: |
