@@ -125,9 +125,14 @@ function loadReleaseInfo(app) {
     .catch(() => null);
 }
 
-function paintRelease(app) {
+function paintRelease(app, tries) {
+  const attempt = tries || 0;
   loadReleaseInfo(app).then((info) => {
-    if (!info) return;
+    if (!info) {
+      // لو الشبكة أو الـAPI وقع، بنحاول تاني بدل ما نسيب رقم قديم
+      if (attempt < 1) setTimeout(() => paintRelease(app, attempt + 1), 2500);
+      return;
+    }
     const v = document.getElementById("vVersion");
     const sz = document.getElementById("vSize");
     // الإصدار المعروض هو الإصدار المنشور فعلاً، مش رقم مكتوب في البيانات
@@ -533,6 +538,8 @@ function wireInstall(app) {
       installedThisSession = true;
       paintActions(app);
     }
+    // رجع للصفحة بعد شوية: بنتأكد إن الإصدار المعروض لسه الأحدث
+    paintRelease(app);
   });
 
   // ولو المتصفح نفسه بيعرف إن التطبيق متثبت، ده أدق دليل
