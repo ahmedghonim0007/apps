@@ -34,7 +34,8 @@ const APPS = [
       { src: "shots/2-rooms.png", alt: "قائمة الغرف والبحث فيها" },
       { src: "shots/3-quran.png", alt: "المكتبة: قسم القرآن والقراء" },
       { src: "shots/4-ibtihalat.png", alt: "المكتبة: قسم الابتهالات" },
-      { src: "shots/5-reels.png", alt: "الريلز" }
+      { src: "shots/5-reels.png", alt: "الريلز" },
+      { src: "shots/6-room.png", alt: "غرفة تلاوة مفتوحة مع المشاركين والدردشة" }
     ]
   }
 ];
