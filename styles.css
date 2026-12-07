@@ -312,6 +312,47 @@ a { color: inherit; text-decoration: none; }
   margin-top: 1px;
 }
 .install .stats div + div { border-right: 1px solid var(--line); }
+.install .stats-4 { grid-template-columns: repeat(4, 1fr); }
+.install .stats-4 b { font-size: 14px; }
+.install .stats-4 span { font-size: 11px; }
+.size-line { margin-top: 6px; color: var(--text-2); }
+.uninstall {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.uninstall h4 {
+  margin: 0 0 10px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+.steps.small li { font-size: 13px; padding-bottom: 12px; padding-right: 34px; line-height: 1.75; }
+.steps.small li::before { width: 23px; height: 23px; font-size: 12px; }
+.link-btn {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.open-banner {
+  margin: 16px 0 4px;
+  padding: 13px 15px;
+  border-radius: 16px;
+  background: var(--accent-soft);
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 1.7;
+}
+.open-banner b { display: block; color: var(--text); font-size: 13px; margin-bottom: 2px; }
 
 .btn {
   display: flex;
