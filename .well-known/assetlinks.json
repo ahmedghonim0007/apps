@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.quranrooms.app",
+      "sha256_cert_fingerprints": [
+        "F7:73:DB:A2:D9:64:78:B9:EE:88:66:2B:A4:EF:B7:AB:12:A1:B5:6F:B7:19:74:DA:16:DE:BB:4B:C0:90:45:7E"
+      ]
+    }
+  }
+]
