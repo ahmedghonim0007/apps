@@ -40,20 +40,15 @@ const APPS = [
     ],
     screenshots: [
       {
-        src: "shots/3-quran.png",
-        alt: "المكتبة: قسم القرآن والقرّاء",
-        caption: "المكتبة: قرّاء ومصاحف، وابتهالات، وأذان"
+        src: "shots/panel-library.jpg",
+        alt: "لوحة تعريفية: قرآن وأذان وابتهالات",
+        poster: true
       },
       {
-        src: "shots/4-ibtihalat.png",
-        alt: "المكتبة: قسم الابتهالات",
-        caption: "ابتهالات وتسجيلات من الإذاعة المصرية"
-      },
-      {
-        src: "shots/5-reels.png",
-        alt: "شاشة الريلز",
-        caption: "ريلز قصيرة تشاركها أو تحفظها"
+        src: "shots/panel-reels.jpg",
+        alt: "لوحة تعريفية: ريلز دعاء وتلاوة",
+        poster: true
       }
-    ]
+        ]
   }
 ];
