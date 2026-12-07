@@ -218,7 +218,7 @@ function renderApp() {
 
     <div class="card install">
       <div class="stats stats-4">
-        <div><b id="vVersion">${app.version}</b><span>الإصدار</span></div>
+        <div><b id="vVersion">—</b><span>الإصدار</span></div>
         <div><b id="vSize">—</b><span>الحجم</span></div>
         <div><b>مجاني</b><span>السعر</span></div>
         <div><b>أندرويد</b><span>النظام</span></div>
