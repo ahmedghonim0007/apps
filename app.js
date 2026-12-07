@@ -119,7 +119,8 @@ function loadReleaseInfo(app) {
       const asset =
         assets.find((a) => a.name === (app.assetName || "quran-rooms-arm64.apk")) || assets[0];
       releaseBytes = asset && asset.size ? asset.size : 0;
-      return { bytes: releaseBytes };
+      releaseTag = rel.tag_name || null;
+      return { bytes: releaseBytes, tag: releaseTag };
     })
     .catch(() => null);
 }
@@ -139,6 +140,7 @@ function paintRelease(app) {
         sizeLine.textContent = "حجم الملف " + mb(info.bytes) + " — ده اللي هينزل على تليفونك.";
       }
     }
+    if (typeof paintActions === "function" && currentApp) paintActions(currentApp);
   });
 }
 
@@ -194,19 +196,6 @@ function renderApp() {
        </div>`
     : "";
 
-  const whatsNew = app.whatsNew && app.whatsNew.length
-    ? `<div class="card block">
-         <h3>الجديد في هذا الإصدار</h3>
-         <ul class="changelog">${app.whatsNew.map((w) => `<li>${w}</li>`).join("")}</ul>
-       </div>`
-    : "";
-
-  // نسخة الايفون: بتتثبت من الموقع نفسه، من غير متجر
-  const iosUrl = String(app.webApp || "").trim();
-  const iosAction = iosUrl
-    ? `<a class="btn" id="iosBtn" href="${esc(iosUrl)}" target="_blank" rel="noopener">${OPEN}<span>افتح نسخة الايفون</span></a>`
-    : `<button class="btn" id="iosBtn" type="button" disabled>${OPEN}<span>نسخة الايفون قريبًا</span></button>`;
-
   $("#app").innerHTML = `
     <div class="app-top">
       <img src="${app.icon}" alt="${app.name}">
@@ -217,12 +206,7 @@ function renderApp() {
       </div>
     </div>
 
-    <div class="plat" role="tablist" aria-label="نظام التليفون">
-      <button class="plat-tab" type="button" role="tab" data-plat="android" aria-selected="true">أندرويد</button>
-      <button class="plat-tab" type="button" role="tab" data-plat="ios" aria-selected="false">ايفون</button>
-    </div>
-
-    <div class="card install plat-panel" data-panel="android">
+    <div class="card install">
       <div class="stats stats-4">
         <div><b id="vVersion">${app.version}</b><span>الإصدار</span></div>
         <div><b id="vSize">—</b><span>الحجم</span></div>
@@ -230,51 +214,14 @@ function renderApp() {
         <div><b>أندرويد</b><span>النظام</span></div>
       </div>
 
-      <button class="btn" id="installBtn" type="button">${DL}<span id="btnLabel">${label}</span></button>
+      <div class="btn-row one" id="btnRow"></div>
 
       <p class="hint" id="btnHint">${app.minAndroid} · ${hint}</p>
       <p class="hint size-line" id="sizeLine" hidden></p>
-      <p class="fine" id="stateNote">الصفحة مش بتعرف إذا كان التطبيق متثبت على تليفونك ولا لأ.</p>
-      <p class="open-line"><a class="link-btn" id="openLink" href="open?a=${encodeURIComponent(app.slug)}" target="_blank" rel="noopener">افتح التطبيق</a></p>
-
-      <div class="uninstall">
-        <h4>إلغاء التثبيت</h4>
-        <ol class="steps small">
-          <li>افتح إعدادات التليفون، وبعدين <b>التطبيقات</b> (أو «إدارة التطبيقات»).</li>
-          <li>دوّر على <b>${app.name}</b> في القائمة واضغط عليها.</li>
-          <li>اضغط <b>إلغاء التثبيت</b> وأكّد.</li>
-        </ol>
-        <button class="link-btn" id="uninstallBtn" type="button">جرّب فتح إعدادات التطبيق</button>
-        <p class="fine" id="uninstallNote" hidden></p>
-      </div>
-    </div>
-
-    <div class="card install plat-panel" data-panel="ios" hidden>
-      <div class="stats stats-3">
-        <div><b>${app.version}</b><span>الإصدار</span></div>
-        <div><b>مجاني</b><span>السعر</span></div>
-        <div><b>ايفون</b><span>النظام</span></div>
-      </div>
-
-      ${iosAction}
-
-      <p class="hint" id="iosHint">نسخة ويب بتتثبت على الشاشة الرئيسية، من غير App Store.</p>
-      <p class="fine">مفيش لينك في App Store، ومفيش تقييم من المتجر — التقييمات تحت على الموقع نفسه.</p>
-
-      <div class="uninstall">
-        <h4>إزاي تثبتها على الايفون</h4>
-        <ol class="steps small">
-          <li>افتح اللينك فوق في <b>Safari</b> — لازم Safari، المتصفحات التانية مش بتنفع.</li>
-          <li>اضغط زرار <b>مشاركة</b> تحت في الشاشة (المربع اللي فوقه سهم).</li>
-          <li>اختار <b>إضافة إلى الشاشة الرئيسية</b>، وبعدين <b>إضافة</b>.</li>
-          <li>هتلاقي أيقونة التطبيق على الشاشة الرئيسية، وبتفتح زي أي تطبيق.</li>
-        </ol>
-      </div>
+      <p class="fine" id="stateNote">الحالة بتتحدد لما التحميل يخلص وترجع للصفحة.</p>
     </div>
 
     ${gallery}
-
-    ${whatsNew}
 
     <div class="card block">
       <h3>عن التطبيق</h3>
@@ -289,7 +236,7 @@ function renderApp() {
     </div>
 
     <div class="card block">
-      <h3>طريقة التثبيت على أندرويد</h3>
+      <h3>طريقة التثبيت</h3>
       <ol class="steps">
         <li>اضغط زر <b>${label}</b> فوق، والملف هينزل في مجلد التنزيلات.</li>
         <li>لو التليفون قال إن التثبيت محظور: اضغط <b>إعدادات</b> ← <b>السماح من هذا المصدر</b>، وارجع تاني.</li>
@@ -297,48 +244,14 @@ function renderApp() {
       </ol>
     </div>
 
-    <div class="card block">
-      <h3>معلومات</h3>
-      <dl class="meta-list">
-        <div><dt>النوع</dt><dd>${app.category}</dd></div>
-        <div><dt>آخر تحديث</dt><dd>${app.updated}</dd></div>
-        <div><dt>أندرويد</dt><dd>${app.minAndroid}</dd></div>
-        <div><dt>ايفون</dt><dd>نسخة ويب من الموقع</dd></div>
-        <div><dt>المقاس</dt><dd id="metaSize">أندرويد 64-bit</dd></div>
-      </dl>
-    </div>`;
+`;
 
   $("#foot").textContent = `© ${new Date().getFullYear()} ${STORE.name}`;
   document.body.classList.add("fade-in");
 
-  wirePlatform();
   wireInstall(app);
   paintRelease(app);
   wireRatings(app);
-}
-
-/* ---------- اختيار النظام ---------- */
-function wirePlatform() {
-  const tabs = document.querySelectorAll(".plat-tab");
-  if (!tabs.length) return;
-
-  const show = (plat) => {
-    tabs.forEach((t) => {
-      const on = t.dataset.plat === plat;
-      t.classList.toggle("is-on", on);
-      t.setAttribute("aria-selected", on ? "true" : "false");
-    });
-    document.querySelectorAll(".plat-panel").forEach((p) => {
-      p.hidden = p.dataset.panel !== plat;
-    });
-  };
-
-  const forcedPlat = new URLSearchParams(location.search).get("plat");
-  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
-    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-  show(forcedPlat === "ios" || forcedPlat === "android" ? forcedPlat : isIOS ? "ios" : "android");
-
-  tabs.forEach((t) => t.addEventListener("click", () => show(t.dataset.plat)));
 }
 
 /* ---------- التقييمات والمراجعات (Supabase) ---------- */
@@ -538,80 +451,99 @@ function wireRatings(app) {
 }
 
 /* ---------- زر التثبيت ---------- */
-// في الذاكرة بس: أي إعادة تحميل بتنسّى، فمفيش «تحديث» من زيارة قديمة
+// الحالة في الذاكرة بس: أي إعادة تحميل بتنسّى، فمفيش «فتح» من زيارة قديمة
 let installedThisSession = false;
-let openedAt = 0;
+let downloadedTag = null;
+let pendingReturn = false;
+let leftAfterDownload = false;
 let releaseBytes = 0;
-function wireInstall(app) {
-  const btn = $("#installBtn");
-  const hintEl = $("#btnHint");
-  if (!btn) return;
+let releaseTag = null;
+let currentApp = null;
 
-  let busy = false;
-
-  btn.addEventListener("click", () => {
-    if (busy) return;
-    busy = true;
-    // تحميل واحد بس: المتصفح هو اللي بينزّل الملف، فالشريط اللي بيتحرك هو شريطه
-    nativeDownload(app);
-    setTimeout(() => { busy = false; }, 1500);
-    if (hintEl) hintEl.textContent = "التحميل بدأ في مدير التنزيلات. لما يخلص، ثبّته وبعدين اضغط «افتح التطبيق».";
-  });
-
-  const uninstall = $("#uninstallBtn");
-  if (uninstall) uninstall.addEventListener("click", () => openAppSettings(app));
-
-  // لو ضغط «افتح التطبيق» والتطبيق فتح فعلًا، الصفحة بتختفي: ده دليل من الجهاز
-  const openLink = $("#openLink");
-  if (openLink) openLink.addEventListener("click", () => { openedAt = Date.now(); });
-
-  paintInstallState(app);
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") {
-      if (openedAt && Date.now() - openedAt < 15000) installedThisSession = true;
-    } else {
-      paintInstallState(app);
-    }
-  });
+function stateNoteText() {
+  if (!installedThisSession) return "الحالة بتتحدد لما التحميل يخلص وترجع للصفحة.";
+  return "اتثبت في الجلسة دي. لو شيلته وحدّثت الصفحة هترجع «تثبيت».";
 }
 
-/* حالة التثبيت من الجهاز نفسه، ولو الجهاز مش عارف نفضل على «تثبيت» */
-function paintInstallState(app) {
-  const label = $("#btnLabel");
-  const hintEl = $("#btnHint");
-  if (!label || !app.packageId) return;
+function paintActions(app) {
+  const row = $("#btnRow");
+  if (!row) return;
 
-  const show = (installed) => {
-    const el = $("#btnLabel");
-    if (!el) return;
-    if (installed) {
-      el.innerHTML =
-        "تحديث" + (releaseBytes ? `<span class="btn-size">${mb(releaseBytes)}</span>` : "");
-      if (hintEl) hintEl.textContent = "التطبيق متثبت على الجهاز ده، والزرار بيجيب أحدث نسخة.";
-    } else {
-      el.textContent = "تثبيت";
+  const hasUpdate = installedThisSession && downloadedTag && releaseTag && downloadedTag !== releaseTag;
+
+  if (!installedThisSession) {
+    row.className = "btn-row one";
+    row.innerHTML = `<button class="btn" id="installBtn" type="button">${DL}<span>تثبيت</span></button>`;
+  } else if (hasUpdate) {
+    row.className = "btn-row";
+    row.innerHTML = `<button class="btn" id="installBtn" type="button">${DL}<span>تحديث${
+      releaseBytes ? `<span class="btn-size">${mb(releaseBytes)}</span>` : ""
+    }</span></button>
+    <button class="btn btn-ghost" id="removeBtn" type="button">إلغاء التثبيت</button>`;
+  } else {
+    row.className = "btn-row";
+    row.innerHTML = `<a class="btn" id="openBtn" href="open?a=${encodeURIComponent(app.slug)}" target="_blank" rel="noopener">${OPEN}<span>فتح</span></a>
+    <button class="btn btn-ghost" id="removeBtn" type="button">إلغاء التثبيت</button>`;
+  }
+
+  const note = $("#stateNote");
+  if (note) note.textContent = stateNoteText();
+
+  const installBtn = $("#installBtn");
+  if (installBtn) {
+    installBtn.addEventListener("click", () => {
+      nativeDownload(app);
+      downloadedTag = releaseTag;
+      pendingReturn = true;
+      leftAfterDownload = false;
+      const hintEl = $("#btnHint");
+      if (hintEl) hintEl.textContent = "التحميل بدأ في مدير التنزيلات. لما تخلص، ثبّته وارجع للصفحة.";
+    });
+  }
+
+  const removeBtn = $("#removeBtn");
+  if (removeBtn) {
+    removeBtn.addEventListener("click", () => {
+      installedThisSession = false;
+      pendingReturn = false;
+      paintActions(app);
+      openAppSettings(app);
+    });
+  }
+}
+
+function wireInstall(app) {
+  currentApp = app;
+
+  paintActions(app);
+
+  // التحميل خلص والتطبيق اتفتح، وبعدين رجع للصفحة: ده أقرب دليل من الجهاز نفسه
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") {
+      if (pendingReturn) leftAfterDownload = true;
+      return;
     }
-  };
+    if (pendingReturn && leftAfterDownload) {
+      pendingReturn = false;
+      installedThisSession = true;
+      paintActions(app);
+    }
+  });
 
-  if (installedThisSession) {
-    show(true);
-    return;
-  }
-
-  if (!navigator.getInstalledRelatedApps) {
-    show(false);
-    return;
-  }
-  try {
-    navigator.getInstalledRelatedApps()
-      .then((list) => {
-        const pkg = String(app.packageId).toLowerCase();
-        const installed = (list || []).some((x) => String(x.id || "").toLowerCase() === pkg);
-        show(installed);
-      })
-      .catch(() => show(false));
-  } catch (e) {
-    show(false);
+  // ولو المتصفح نفسه بيعرف إن التطبيق متثبت، ده أدق دليل
+  if (navigator.getInstalledRelatedApps && app.packageId) {
+    try {
+      navigator.getInstalledRelatedApps()
+        .then((list) => {
+          const pkg = String(app.packageId).toLowerCase();
+          const hit = (list || []).find((x) => String(x.id || "").toLowerCase() === pkg);
+          if (hit) {
+            installedThisSession = true;
+            paintActions(app);
+          }
+        })
+        .catch(() => {});
+    } catch (e) {}
   }
 }
 
@@ -636,7 +568,7 @@ function watchLeave() {
 /* ---------- إلغاء التثبيت ---------- */
 function openAppSettings(app) {
   const pkg = app.packageId;
-  const note = $("#uninstallNote");
+  const note = $("#stateNote");
   if (!pkg) return;
   const fallback = location.href.split("#")[0];
   const url =
@@ -647,7 +579,7 @@ function openAppSettings(app) {
   setTimeout(() => {
     if (!left() && note) {
       note.hidden = false;
-      note.textContent = "المتصفح مقدرش يفتح إعدادات التطبيق. اتبع الخطوات اللي فوق، وهي نفس الحاجة.";
+      note.textContent = "المتصفح مقدرش يفتح إعدادات التطبيق — شيله من إعدادات تليفونك.";
     }
   }, 1600);
 }
