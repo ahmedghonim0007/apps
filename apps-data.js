@@ -14,7 +14,7 @@ const APPS = [
     ratingId: "quran-rooms",
     // لينك نسخة الايفون (ويب اب) — أول ما القيمة دي تتكتب الزرار بيشتغل
     webApp: "https://quran-rooms-web.pages.dev",
-    name: "غرف التلاوة",
+    name: "سكون",
     tagline: "قرآن وقرّاء وأذان وابتهالات وريلز في تطبيق واحد",
     icon: "icon.svg",
     category: "ديني · صوت",
