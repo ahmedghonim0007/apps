@@ -18,7 +18,7 @@ const APPS = [
     tagline: "قرآن وقرّاء وأذان وابتهالات وريلز في تطبيق واحد",
     icon: "icon.svg",
     category: "ديني · صوت",
-    version: "1.0.0",
+    version: "1.0.72",
     packageId: "com.quranrooms.app",
     fileName: "quran-rooms.apk",
     updated: "ديسمبر 2026",
