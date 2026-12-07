@@ -14,11 +14,10 @@ const APPS = [
     tagline: "غرف صوتية للقرآن الكريم — تلاوة وابتهالات وأذان",
     icon: "icon.svg",
     category: "ديني · صوت",
-    version: "1.0.21",
-    size: "38 ميجا",
+    version: "1",
     updated: "ديسمبر 2026",
     minAndroid: "أندرويد 6 وأحدث",
-    // اللينك الثابت اللي هيشتغل مع كل إصدار جديدة:
+    // اللينك الثابت اللي بيوصّل دايمًا لآخر إصدار:
     // https://github.com/ahmedghonim0007/quran-rooms-app/releases/latest/download/quran-rooms-arm64.apk
     apk: "https://github.com/ahmedghonim0007/quran-rooms-app/releases/latest/download/quran-rooms-arm64.apk",
     description:
