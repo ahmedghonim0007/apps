@@ -93,7 +93,8 @@ function renderHome() {
 
 /* ---------- التحميل ---------- */
 function mb(n) {
-  return (n / (1024 * 1024)).toFixed(n > 10 * 1024 * 1024 ? 0 : 1) + " ميجا";
+  const v = n / (1024 * 1024);
+  return (v >= 10 ? Math.round(v) : v.toFixed(1)) + " ميجا";
 }
 
 function nativeDownload(app) {
@@ -106,30 +107,42 @@ function nativeDownload(app) {
   a.remove();
 }
 
-async function streamDownload(app, onProgress) {
-  const res = await fetch(app.apk, { mode: "cors", credentials: "omit" });
-  if (!res.ok || !res.body) throw new Error("no-stream");
-  const total = Number(res.headers.get("content-length")) || 0;
-  const reader = res.body.getReader();
-  const chunks = [];
-  let got = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    chunks.push(value);
-    got += value.length;
-    onProgress(got, total);
-  }
-  const blob = new Blob(chunks, { type: "application/vnd.android.package-archive" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = app.fileName || `${app.slug}.apk`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 120000);
-  onProgress(got, total || got);
+/* الحجم والإصدار من الإصدار المنشور نفسه، مش أرقام مكتوبة في الصفحة */
+const RELEASE_API = "https://api.github.com/repos/ahmedghonim0007/quran-rooms-app/releases/latest";
+
+function loadReleaseInfo(app) {
+  return fetch(RELEASE_API, { cache: "no-store", headers: { Accept: "application/vnd.github+json" } })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((rel) => {
+      if (!rel) return null;
+      const assets = Array.isArray(rel.assets) ? rel.assets : [];
+      const asset =
+        assets.find((a) => a.name === (app.assetName || "quran-rooms-arm64.apk")) || assets[0];
+      return {
+        version: String(rel.tag_name || "").replace(/^v/i, ""),
+        bytes: asset && asset.size ? asset.size : 0
+      };
+    })
+    .catch(() => null);
+}
+
+function paintRelease(app) {
+  loadReleaseInfo(app).then((info) => {
+    if (!info) return;
+    const v = document.getElementById("vVersion");
+    const sz = document.getElementById("vSize");
+    const metaSize = document.getElementById("metaSize");
+    const sizeLine = document.getElementById("sizeLine");
+    if (v && info.version) v.textContent = info.version;
+    if (info.bytes) {
+      if (sz) sz.textContent = mb(info.bytes);
+      if (metaSize) metaSize.textContent = mb(info.bytes);
+      if (sizeLine) {
+        sizeLine.hidden = false;
+        sizeLine.textContent = "حجم الملف " + mb(info.bytes) + " — ده اللي هينزل على تليفونك.";
+      }
+    }
+  });
 }
 
 /* ---------- صفحة التطبيق ---------- */
@@ -183,23 +196,29 @@ function renderApp() {
     </div>
 
     <div class="card install">
-      <div class="stats">
-        <div><b>${app.version}</b><span>الإصدار</span></div>
+      <div class="stats stats-4">
+        <div><b id="vVersion">${app.version}</b><span>الإصدار</span></div>
+        <div><b id="vSize">—</b><span>الحجم</span></div>
         <div><b>مجاني</b><span>السعر</span></div>
         <div><b>أندرويد</b><span>النظام</span></div>
       </div>
 
       <button class="btn" id="installBtn" type="button">${DL}<span id="btnLabel">${label}</span></button>
 
-      <div class="prog" id="prog" hidden>
-        <div class="prog-bar"><i id="progFill"></i></div>
-        <div class="prog-meta"><span id="progPct">0%</span><span id="progBytes"></span></div>
-      </div>
-
       <p class="hint" id="btnHint">${app.minAndroid} · ${hint}</p>
+      <p class="hint size-line" id="sizeLine" hidden></p>
       <p class="fine">الصفحة مش بتعرف إذا كان التطبيق متثبت على تليفونك ولا لأ.</p>
-      <button class="link-btn" id="uninstallBtn" type="button">إلغاء التثبيت</button>
-      <p class="fine" id="uninstallNote" hidden></p>
+
+      <div class="uninstall">
+        <h4>إلغاء التثبيت</h4>
+        <ol class="steps small">
+          <li>افتح إعدادات التليفون، وبعدين <b>التطبيقات</b> (أو «إدارة التطبيقات»).</li>
+          <li>دوّر على <b>${app.name}</b> في القائمة واضغط عليها.</li>
+          <li>اضغط <b>إلغاء التثبيت</b> وأكّد.</li>
+        </ol>
+        <button class="link-btn" id="uninstallBtn" type="button">جرّب فتح إعدادات التطبيق</button>
+        <p class="fine" id="uninstallNote" hidden></p>
+      </div>
     </div>
 
     ${gallery}
@@ -231,7 +250,7 @@ function renderApp() {
         <div><dt>النوع</dt><dd>${app.category}</dd></div>
         <div><dt>آخر تحديث</dt><dd>${app.updated}</dd></div>
         <div><dt>النظام</dt><dd>${app.minAndroid}</dd></div>
-        <div><dt>المقاس</dt><dd>أندرويد 64-bit</dd></div>
+        <div><dt>المقاس</dt><dd id="metaSize">أندرويد 64-bit</dd></div>
       </dl>
     </div>`;
 
@@ -239,17 +258,13 @@ function renderApp() {
   document.body.classList.add("fade-in");
 
   wireInstall(app);
+  paintRelease(app);
 }
 
 /* ---------- زر التثبيت ---------- */
 function wireInstall(app) {
   const btn = $("#installBtn");
-  const labelEl = $("#btnLabel");
   const hintEl = $("#btnHint");
-  const prog = $("#prog");
-  const fill = $("#progFill");
-  const pct = $("#progPct");
-  const bytes = $("#progBytes");
   if (!btn) return;
 
   let state = "idle";
@@ -258,87 +273,61 @@ function wireInstall(app) {
     state = "open";
     btn.innerHTML = `${OPEN}<span id="btnLabel">فتح</span>`;
     btn.classList.add("btn-open");
-    if (hintEl) hintEl.textContent = "لو التطبيق لسه مش متثبت، كمّل التثبيت من ملف التحميل الأول";
   }
 
   function markDownloaded() {
     try { localStorage.setItem("dl:" + app.slug, String(Date.now())); } catch (e) {}
   }
 
-  btn.addEventListener("click", async () => {    if (state === "open") {
+  btn.addEventListener("click", () => {
+    if (state === "open") {
       openApp(app);
       return;
     }
-    if (state === "downloading") return;
-    state = "downloading";
-    btn.disabled = true;
-    labelEl.textContent = "بيتحمّل…";
-    if (prog) prog.hidden = false;
-
-    try {
-      await streamDownload(app, (got, total) => {
-        if (fill && total) fill.style.width = Math.min(100, (got / total) * 100) + "%";
-        if (pct && total) pct.textContent = Math.round((got / total) * 100) + "%";
-        if (bytes) bytes.textContent = total ? `${mb(got)} من ${mb(total)}` : mb(got);
-      });
-      markDownloaded();
-      btn.disabled = false;
-      setOpen();
-    } catch (e) {
-      // السيرفر مش بيسمح بقراءة الملف من الصفحة (CORS)، فبنستخدم تحميل المتصفح
-      if (prog) prog.hidden = true;
-      nativeDownload(app);
-      markDownloaded();
-      btn.disabled = false;
-      setOpen();
-      if (hintEl) hintEl.textContent = "التحميل بدأ في مدير التنزيلات. لما يخلص، اضغط فتح.";
-    }
+    // تحميل واحد بس: المتصفح هو اللي بينزّل الملف، فالشريط اللي بيتحرك هو شريطه
+    nativeDownload(app);
+    markDownloaded();
+    setOpen();
+    if (hintEl) hintEl.textContent = "التحميل بدأ في مدير التنزيلات. لما يخلص، ثبّته وبعدين اضغط فتح.";
   });
+
   const uninstall = $("#uninstallBtn");
-  if (uninstall) {
-    uninstall.addEventListener("click", () => openAppSettings(app));
+  if (uninstall) uninstall.addEventListener("click", () => openAppSettings(app));
+}
+
+/* ---------- فتح التطبيق ---------- */
+function openApp(app) {
+  // الرابط ده هو اللي أندرويد بيسلّمه للتطبيق لو متثبت (App Link)،
+  // ولو مش متثبت بيفتح صفحة التطبيق عادي.
+  if (document.body.classList.contains("open-page")) {
+    location.href = location.href.split("#")[0];
+  } else {
+    location.href = "open?a=" + encodeURIComponent(app.slug);
   }
 }
 
-/* ---------- إنتنتات أندرويد ---------- */
-function fireIntent(url, onFail) {
-  const before = document.visibilityState;
+function watchLeave() {
   let left = false;
   const onChange = () => { if (document.visibilityState === "hidden") left = true; };
   document.addEventListener("visibilitychange", onChange);
-
-  const frame = document.createElement("iframe");
-  frame.style.display = "none";
-  frame.src = url;
-  document.body.appendChild(frame);
-
-  setTimeout(() => {
-    frame.remove();
-    document.removeEventListener("visibilitychange", onChange);
-    if (!left && document.visibilityState === before) onFail();
-  }, 1400);
+  return () => left;
 }
 
-function openApp(app) {
-  const pkg = app.packageId;
-  if (!pkg) return;
-  fireIntent(`intent:#Intent;package=${pkg};end`, () => {
-    const hint = $("#btnHint");
-    if (hint) hint.textContent = "مفتحش التطبيق. لو لسه مش متثبت، كمّل التثبيت من ملف التحميل الأول وبعدين اضغط فتح.";
-  });
-}
-
+/* ---------- إلغاء التثبيت ---------- */
 function openAppSettings(app) {
   const pkg = app.packageId;
   const note = $("#uninstallNote");
   if (!pkg) return;
-  if (note) {
-    note.hidden = false;
-    note.textContent = "هيفتح صفحة إعدادات التطبيق في التليفون، ومن هناك اضغط إلغاء التثبيت.";
-  }
-  fireIntent(`intent:#Intent;action=android.settings.APPLICATION_DETAILS_SETTINGS;data=package:${pkg};end`, () => {
-    if (note) {
-      note.textContent = "مقدرناش نفتح الإعدادات من هنا. افتح إعدادات التليفون ← التطبيقات ← غرف التلاوة ← إلغاء التثبيت.";
+  const fallback = location.href.split("#")[0];
+  const url =
+    "intent://#Intent;action=android.settings.APPLICATION_DETAILS_SETTINGS;data=package:" + pkg +
+    ";S.browser_fallback_url=" + encodeURIComponent(fallback) + ";end";
+  const left = watchLeave();
+  location.href = url;
+  setTimeout(() => {
+    if (!left() && note) {
+      note.hidden = false;
+      note.textContent = "المتصفح مقدرش يفتح إعدادات التطبيق. اتبع الخطوات اللي فوق، وهي نفس الحاجة.";
     }
-  });
+  }, 1600);
 }
