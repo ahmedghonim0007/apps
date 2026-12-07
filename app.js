@@ -194,13 +194,6 @@ function renderApp() {
        </div>`
     : "";
 
-  const updateNotes = app.updateNotes && app.updateNotes.length
-    ? `<div class="card block">
-         <h3>الجديد في هذا التحديث</h3>
-         <ul class="changelog">${app.updateNotes.map((w) => `<li>${w}</li>`).join("")}</ul>
-       </div>`
-    : "";
-
   const whatsNew = app.whatsNew && app.whatsNew.length
     ? `<div class="card block">
          <h3>الجديد في هذا الإصدار</h3>
@@ -278,8 +271,6 @@ function renderApp() {
         </ol>
       </div>
     </div>
-
-    ${updateNotes}
 
     ${gallery}
 
