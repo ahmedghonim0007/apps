@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#08110f">
-<title>التطبيق — متجر التطبيقات</title>
+<meta name="theme-color" content="#f5f6f8">
+<title>التطبيق — تطبيقات غنيم</title>
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="icon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -13,6 +13,21 @@
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+<div class="bar">
+  <div class="bar-in">
+    <a class="icon-btn" href="index.html" aria-label="رجوع للمتجر">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+    </a>
+    <a class="brand" href="index.html">
+      <span>
+        <h1 id="storeName">تطبيقات غنيم</h1>
+        <span class="sub" id="storeTag">كل التطبيقات في مكان واحد</span>
+      </span>
+    </a>
+    <button class="icon-btn" id="themeBtn" type="button" aria-label="تبديل الوضع"></button>
+  </div>
+</div>
+
 <div class="wrap">
   <main id="app"></main>
   <div class="foot" id="foot"></div>
@@ -20,6 +35,6 @@
 
 <script src="apps-data.js"></script>
 <script src="app.js"></script>
-<script>renderApp();</script>
+<script>initTheme(); renderApp();</script>
 </body>
 </html>
