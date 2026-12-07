@@ -118,7 +118,8 @@ function loadReleaseInfo(app) {
       const assets = Array.isArray(rel.assets) ? rel.assets : [];
       const asset =
         assets.find((a) => a.name === (app.assetName || "quran-rooms-arm64.apk")) || assets[0];
-      return { bytes: asset && asset.size ? asset.size : 0 };
+      releaseBytes = asset && asset.size ? asset.size : 0;
+      return { bytes: releaseBytes };
     })
     .catch(() => null);
 }
@@ -173,6 +174,13 @@ function renderApp() {
        </div>`
     : "";
 
+  const updateNotes = app.updateNotes && app.updateNotes.length
+    ? `<div class="card block">
+         <h3>الجديد في هذا التحديث</h3>
+         <ul class="changelog">${app.updateNotes.map((w) => `<li>${w}</li>`).join("")}</ul>
+       </div>`
+    : "";
+
   const whatsNew = app.whatsNew && app.whatsNew.length
     ? `<div class="card block">
          <h3>الجديد في هذا الإصدار</h3>
@@ -216,6 +224,8 @@ function renderApp() {
         <p class="fine" id="uninstallNote" hidden></p>
       </div>
     </div>
+
+    ${updateNotes}
 
     ${gallery}
 
@@ -261,6 +271,7 @@ function renderApp() {
 // في الذاكرة بس: أي إعادة تحميل بتنسّى، فمفيش «تحديث» من زيارة قديمة
 let installedThisSession = false;
 let openedAt = 0;
+let releaseBytes = 0;
 function wireInstall(app) {
   const btn = $("#installBtn");
   const hintEl = $("#btnHint");
@@ -303,8 +314,13 @@ function paintInstallState(app) {
   const show = (installed) => {
     const el = $("#btnLabel");
     if (!el) return;
-    el.textContent = installed ? "تحديث" : "تثبيت";
-    if (installed && hintEl) hintEl.textContent = "التطبيق متثبت على الجهاز ده، والزرار بيجيب أحدث نسخة.";
+    if (installed) {
+      el.innerHTML =
+        "تحديث" + (releaseBytes ? `<span class="btn-size">${mb(releaseBytes)}</span>` : "");
+      if (hintEl) hintEl.textContent = "التطبيق متثبت على الجهاز ده، والزرار بيجيب أحدث نسخة.";
+    } else {
+      el.textContent = "تثبيت";
+    }
   };
 
   if (installedThisSession) {
