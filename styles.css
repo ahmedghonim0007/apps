@@ -697,38 +697,6 @@ body.home .wrap {
 body.home .section-title { margin-top: auto; }
 body.home .foot { margin-top: auto; padding-top: 30px; }
 
-/* ---------- اختيار النظام ---------- */
-.plat {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 4px;
-  margin-top: 16px;
-  padding: 4px;
-  background: var(--surface-2);
-  border: 1px solid var(--line);
-  border-radius: 15px;
-}
-.plat-tab {
-  padding: 10px 12px;
-  border: 0;
-  border-radius: 11px;
-  background: none;
-  font-family: inherit;
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--muted);
-  cursor: pointer;
-  transition: background-color .18s ease, color .18s ease, box-shadow .18s ease;
-}
-.plat-tab.is-on {
-  background: var(--surface);
-  color: var(--text);
-  box-shadow: var(--shadow-sm);
-}
-.install .stats-3 { grid-template-columns: repeat(3, 1fr); }
-.install.plat-panel[hidden] { display: none; }
-.btn:disabled { opacity: .55; box-shadow: none; cursor: default; }
-
 /* ---------- التقييمات ---------- */
 .ratings .fine { margin-top: 2px; }
 .rate-sum { margin: 14px 0 4px; min-height: 46px; }
@@ -820,3 +788,19 @@ body.home .foot { margin-top: auto; padding-top: 30px; }
 .field::placeholder { color: var(--muted); }
 .field:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 #rateMsg { margin-top: 10px; color: var(--text-2); }
+
+/* ---------- أزرار الحالة ---------- */
+.btn-row { display: flex; gap: 10px; }
+.btn-row.one { display: block; }
+.btn-row .btn { flex: 1 1 auto; }
+.btn-ghost {
+  flex: 0 0 auto;
+  padding-inline: 18px;
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--line-strong);
+  box-shadow: none;
+  font-size: 14.5px;
+  font-weight: 600;
+}
+.btn-ghost:active { background: var(--surface-2); filter: none; }
