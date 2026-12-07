@@ -14,13 +14,13 @@ const APPS = [
     tagline: "غرف صوتية للقرآن الكريم — تلاوة وابتهالات وأذان",
     icon: "icon.svg",
     category: "ديني · صوت",
-    version: "1.0.19",
+    version: "1.0.21",
     size: "38 ميجا",
     updated: "ديسمبر 2026",
     minAndroid: "أندرويد 6 وأحدث",
     // اللينك الثابت اللي هيشتغل مع كل إصدار جديدة:
     // https://github.com/ahmedghonim0007/quran-rooms-app/releases/latest/download/quran-rooms-arm64.apk
-    apk: "https://github.com/ahmedghonim0007/quran-rooms-app/releases/download/v1.0.19/quran-rooms-1.0.19-arm64.apk",
+    apk: "https://github.com/ahmedghonim0007/quran-rooms-app/releases/latest/download/quran-rooms-arm64.apk",
     description:
       "تطبيق غرف التلاوة بيجمعك بأصحابك في غرفة صوتية واحدة تسمعوا فيها القرآن الكريم. تعمل غرفة، تشارك اللينك، وكل واحد يدخل بمقعده من غير أي إعداد. جوه التطبيق مكتبة قراء ومبتهلين وأذان، وكل حاجة من غير موسيقى.",
     features: [
