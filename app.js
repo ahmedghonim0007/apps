@@ -143,6 +143,26 @@ function paintRelease(app) {
 }
 
 /* ---------- صفحة التطبيق ---------- */
+function esc(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, (c) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])
+  );
+}
+
+const STAR_PATH = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.1l2.65 5.37 5.93.86-4.29 4.18 1.01 5.9L12 16.6l-5.3 2.81 1.01-5.9-4.29-4.18 5.93-.86z"/></svg>`;
+
+function starsMask(value) {
+  const pct = Math.max(0, Math.min(100, (Number(value) / 5) * 100));
+  return `<div class="stars" role="img" aria-label="متوسط ${value} من 5"><div class="stars-base">${STAR_PATH.repeat(5)}</div><div class="stars-fill" style="width:${pct}%">${STAR_PATH.repeat(5)}</div></div>`;
+}
+
+function starsRow(value) {
+  const n = Math.round(Number(value) || 0);
+  let out = "";
+  for (let i = 1; i <= 5; i++) out += `<span class="st${i <= n ? " on" : ""}">${STAR_PATH}</span>`;
+  return `<div class="stars stars-sm" role="img" aria-label="${n} من 5">${out}</div>`;
+}
+
 function renderApp() {
   const slug = new URLSearchParams(location.search).get("a") || APPS[0].slug;
   const app = bySlug(slug);
@@ -188,6 +208,12 @@ function renderApp() {
        </div>`
     : "";
 
+  // نسخة الايفون: بتتثبت من الموقع نفسه، من غير متجر
+  const iosUrl = String(app.webApp || "").trim();
+  const iosAction = iosUrl
+    ? `<a class="btn" id="iosBtn" href="${esc(iosUrl)}" target="_blank" rel="noopener">${OPEN}<span>افتح نسخة الايفون</span></a>`
+    : `<button class="btn" id="iosBtn" type="button" disabled>${OPEN}<span>نسخة الايفون قريبًا</span></button>`;
+
   $("#app").innerHTML = `
     <div class="app-top">
       <img src="${app.icon}" alt="${app.name}">
@@ -198,7 +224,12 @@ function renderApp() {
       </div>
     </div>
 
-    <div class="card install">
+    <div class="plat" role="tablist" aria-label="نظام التليفون">
+      <button class="plat-tab" type="button" role="tab" data-plat="android" aria-selected="true">أندرويد</button>
+      <button class="plat-tab" type="button" role="tab" data-plat="ios" aria-selected="false">ايفون</button>
+    </div>
+
+    <div class="card install plat-panel" data-panel="android">
       <div class="stats stats-4">
         <div><b id="vVersion">${app.version}</b><span>الإصدار</span></div>
         <div><b id="vSize">—</b><span>الحجم</span></div>
@@ -225,6 +256,29 @@ function renderApp() {
       </div>
     </div>
 
+    <div class="card install plat-panel" data-panel="ios" hidden>
+      <div class="stats stats-3">
+        <div><b>${app.version}</b><span>الإصدار</span></div>
+        <div><b>مجاني</b><span>السعر</span></div>
+        <div><b>ايفون</b><span>النظام</span></div>
+      </div>
+
+      ${iosAction}
+
+      <p class="hint" id="iosHint">نسخة ويب بتتثبت على الشاشة الرئيسية، من غير App Store.</p>
+      <p class="fine">مفيش لينك في App Store، ومفيش تقييم من المتجر — التقييمات تحت على الموقع نفسه.</p>
+
+      <div class="uninstall">
+        <h4>إزاي تثبتها على الايفون</h4>
+        <ol class="steps small">
+          <li>افتح اللينك فوق في <b>Safari</b> — لازم Safari، المتصفحات التانية مش بتنفع.</li>
+          <li>اضغط زرار <b>مشاركة</b> تحت في الشاشة (المربع اللي فوقه سهم).</li>
+          <li>اختار <b>إضافة إلى الشاشة الرئيسية</b>، وبعدين <b>إضافة</b>.</li>
+          <li>هتلاقي أيقونة التطبيق على الشاشة الرئيسية، وبتفتح زي أي تطبيق.</li>
+        </ol>
+      </div>
+    </div>
+
     ${updateNotes}
 
     ${gallery}
@@ -236,13 +290,15 @@ function renderApp() {
       <p>${app.description}</p>
     </div>
 
+    ${ratingsBlock()}
+
     <div class="card block">
       <h3>المميزات</h3>
       <ul>${app.features.map((f) => `<li>${f}</li>`).join("")}</ul>
     </div>
 
     <div class="card block">
-      <h3>طريقة التثبيت</h3>
+      <h3>طريقة التثبيت على أندرويد</h3>
       <ol class="steps">
         <li>اضغط زر <b>${label}</b> فوق، والملف هينزل في مجلد التنزيلات.</li>
         <li>لو التليفون قال إن التثبيت محظور: اضغط <b>إعدادات</b> ← <b>السماح من هذا المصدر</b>، وارجع تاني.</li>
@@ -255,7 +311,8 @@ function renderApp() {
       <dl class="meta-list">
         <div><dt>النوع</dt><dd>${app.category}</dd></div>
         <div><dt>آخر تحديث</dt><dd>${app.updated}</dd></div>
-        <div><dt>النظام</dt><dd>${app.minAndroid}</dd></div>
+        <div><dt>أندرويد</dt><dd>${app.minAndroid}</dd></div>
+        <div><dt>ايفون</dt><dd>نسخة ويب من الموقع</dd></div>
         <div><dt>المقاس</dt><dd id="metaSize">أندرويد 64-bit</dd></div>
       </dl>
     </div>`;
@@ -263,8 +320,230 @@ function renderApp() {
   $("#foot").textContent = `© ${new Date().getFullYear()} ${STORE.name}`;
   document.body.classList.add("fade-in");
 
+  wirePlatform();
   wireInstall(app);
   paintRelease(app);
+  wireRatings(app);
+}
+
+/* ---------- اختيار النظام ---------- */
+function wirePlatform() {
+  const tabs = document.querySelectorAll(".plat-tab");
+  if (!tabs.length) return;
+
+  const show = (plat) => {
+    tabs.forEach((t) => {
+      const on = t.dataset.plat === plat;
+      t.classList.toggle("is-on", on);
+      t.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    document.querySelectorAll(".plat-panel").forEach((p) => {
+      p.hidden = p.dataset.panel !== plat;
+    });
+  };
+
+  const forcedPlat = new URLSearchParams(location.search).get("plat");
+  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  show(forcedPlat === "ios" || forcedPlat === "android" ? forcedPlat : isIOS ? "ios" : "android");
+
+  tabs.forEach((t) => t.addEventListener("click", () => show(t.dataset.plat)));
+}
+
+/* ---------- التقييمات والمراجعات (Supabase) ---------- */
+const SB = {
+  url: "https://fmhrhsyducxojdzxgpox.supabase.co",
+  key: "sb_publishable_UDbALHfMyWomebjMgFnS-g_9GF-G9ry"
+};
+
+function ratingsBlock() {
+  return `<div class="card block ratings" id="ratings">
+      <h3>تقييمات وتجارب المستخدمين</h3>
+      <p class="fine">تقييمات من زوار الموقع لكل الناس — مش تقييم من متجر تطبيقات.</p>
+      <div class="rate-sum" id="rateSum"><span class="skel"></span></div>
+      <div class="reviews" id="reviewList"></div>
+      <form class="rate-form" id="rateForm" novalidate>
+        <h4>قيّم التطبيق</h4>
+        <div class="stars-input" id="starPick" role="radiogroup" aria-label="عدد النجوم"></div>
+        <input class="field" id="rateAuthor" type="text" maxlength="40" placeholder="اسمك (اختياري)" autocomplete="name">
+        <textarea class="field" id="rateBody" maxlength="2000" rows="3" placeholder="اكتب تجربتك (اختياري)"></textarea>
+        <button class="btn" id="rateBtn" type="submit">أرسل التقييم</button>
+        <p class="fine" id="rateMsg" hidden></p>
+      </form>
+    </div>`;
+}
+
+function sbHeaders(extra) {
+  return Object.assign({ apikey: SB.key, Accept: "application/json" }, extra || {});
+}
+
+function loadRatings(appId) {
+  const sumUrl = SB.url + "/rest/v1/app_rating_summary?app_id=eq." + encodeURIComponent(appId);
+  const listUrl =
+    SB.url + "/rest/v1/app_ratings?app_id=eq." +
+    encodeURIComponent(appId) +
+    "&select=stars,body,author,created_at&order=created_at.desc&limit=60";
+
+  return Promise.all([
+    fetch(sumUrl, { headers: sbHeaders(), cache: "no-store" }).then((r) => {
+      if (!r.ok) throw new Error("sum " + r.status);
+      return r.json();
+    }),
+    fetch(listUrl, { headers: sbHeaders(), cache: "no-store" }).then((r) => {
+      if (!r.ok) throw new Error("list " + r.status);
+      return r.json();
+    })
+  ]).then(([sum, list]) => {
+    const row = Array.isArray(sum) ? sum[0] : sum;
+    return {
+      avg: row && row.avg_stars != null ? Number(row.avg_stars) : null,
+      count: row && row.ratings != null ? Number(row.ratings) : 0,
+      list: Array.isArray(list) ? list : []
+    };
+  });
+}
+
+function fmtDate(iso) {
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return "";
+  try {
+    return d.toLocaleDateString("ar-EG", { day: "numeric", month: "long", year: "numeric" });
+  } catch (e) {
+    return d.toISOString().slice(0, 10);
+  }
+}
+
+function paintRatings(data) {
+  const sum = document.getElementById("rateSum");
+  const list = document.getElementById("reviewList");
+  if (!sum || !list) return;
+
+  if (!data) {
+    sum.innerHTML = `<p class="rate-un">التقييمات مش متاحة دلوقتي. جرّب تحدّث الصفحة بعد شوية.</p>`;
+    list.innerHTML = "";
+    return;
+  }
+
+  if (!data.count) {
+    sum.innerHTML = `<div class="sum-empty">
+        <b>—</b>
+        <span>لسه مفيش تقييمات</span>
+      </div>
+      <p class="fine">كن أول واحد يقيّم التطبيق.</p>`;
+  } else {
+    const avg = data.avg == null ? 0 : data.avg;
+    sum.innerHTML = `<div class="sum-row">
+        <b class="sum-avg">${avg.toFixed(1)}</b>
+        <div class="sum-side">
+          ${starsMask(avg)}
+          <span class="sum-count">${data.count} تقييم</span>
+        </div>
+      </div>`;
+  }
+
+  list.innerHTML = data.list.length
+    ? data.list
+        .map(
+          (r) => `<article class="review">
+            <header>
+              <span class="rev-name">${esc(r.author) || "زائر"}</span>
+              <span class="rev-date">${esc(fmtDate(r.created_at))}</span>
+            </header>
+            ${starsRow(r.stars)}
+            ${r.body ? `<p>${esc(r.body)}</p>` : ""}
+          </article>`
+        )
+        .join("")
+    : "";
+}
+
+function wireRatings(app) {
+  const appId = app.ratingId || app.slug;
+  const form = document.getElementById("rateForm");
+  const pick = document.getElementById("starPick");
+  const msg = document.getElementById("rateMsg");
+  if (!form || !pick) return;
+
+  let picked = 0;
+  pick.innerHTML = [1, 2, 3, 4, 5]
+    .map(
+      (i) =>
+        `<button class="st-btn" type="button" data-v="${i}" role="radio" aria-checked="false" aria-label="${i} من 5">${STAR_PATH}</button>`
+    )
+    .join("");
+
+  const paintPick = () => {
+    pick.querySelectorAll(".st-btn").forEach((b) => {
+      const on = Number(b.dataset.v) <= picked;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-checked", Number(b.dataset.v) === picked ? "true" : "false");
+    });
+  };
+  pick.addEventListener("click", (e) => {
+    const b = e.target.closest(".st-btn");
+    if (!b) return;
+    picked = Number(b.dataset.v);
+    paintPick();
+  });
+
+  const refresh = () => {
+    loadRatings(appId)
+      .then((d) => paintRatings(d))
+      .catch(() => paintRatings(null));
+  };
+
+  refresh();
+
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const btn = document.getElementById("rateBtn");
+    const authorEl = document.getElementById("rateAuthor");
+    const bodyEl = document.getElementById("rateBody");
+    if (msg) msg.hidden = true;
+
+    if (!picked) {
+      if (msg) {
+        msg.hidden = false;
+        msg.textContent = "اختار عدد النجوم الأول.";
+      }
+      return;
+    }
+
+    const payload = { app_id: appId, stars: picked };
+    const author = (authorEl && authorEl.value.trim()) || "";
+    const body = (bodyEl && bodyEl.value.trim()) || "";
+    if (author) payload.author = author.slice(0, 40);
+    if (body) payload.body = body.slice(0, 2000);
+
+    if (btn) { btn.disabled = true; btn.dataset.t = btn.textContent; btn.textContent = "بيتبعت…"; }
+
+    fetch(SB.url + "/rest/v1/app_ratings", {
+      method: "POST",
+      headers: sbHeaders({ "Content-Type": "application/json", Prefer: "return=minimal" }),
+      body: JSON.stringify(payload)
+    })
+      .then((r) => {
+        if (!r.ok) throw new Error("post " + r.status);
+        picked = 0;
+        paintPick();
+        if (authorEl) authorEl.value = "";
+        if (bodyEl) bodyEl.value = "";
+        if (msg) {
+          msg.hidden = false;
+          msg.textContent = "شكرًا! تقييمك ظهر على الصفحة.";
+        }
+        refresh();
+      })
+      .catch(() => {
+        if (msg) {
+          msg.hidden = false;
+          msg.textContent = "مقدرناش نرسل التقييم. جرّب تاني بعد شوية.";
+        }
+      })
+      .then(() => {
+        if (btn) { btn.disabled = false; btn.textContent = btn.dataset.t || "أرسل التقييم"; }
+      });
+  });
 }
 
 /* ---------- زر التثبيت ---------- */
