@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" width="192" height="192" role="img" aria-label="غرف التلاوة">
+  <defs>
+    <radialGradient id="bg" cx="28%" cy="16%" r="95%">
+      <stop offset="0" stop-color="#1d6f57"/>
+      <stop offset="45%" stop-color="#0e4433"/>
+      <stop offset="100%" stop-color="#07271d"/>
+    </radialGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f8e8c0"/>
+      <stop offset="100%" stop-color="#e7cd8c"/>
+    </linearGradient>
+  </defs>
+  <rect width="192" height="192" rx="44" fill="url(#bg)"/>
+  <path d="M48 166 V77.5 A47.5 47.5 0 0 1 143 77.5 V166" fill="none" stroke="url(#gold)" stroke-width="10" stroke-linecap="butt"/>
+  <path d="M95.5 52 L107 64 L95.5 86 L84 64 Z" fill="url(#gold)"/>
+  <rect x="43" y="166" width="105" height="10" rx="5" fill="url(#gold)"/>
+</svg>
