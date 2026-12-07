@@ -764,10 +764,10 @@ body.home .foot { margin-top: auto; padding-top: 30px; }
 
 .stars { position: relative; display: inline-block; direction: ltr; line-height: 0; }
 .stars-base, .stars-fill { display: flex; gap: 3px; }
-.stars-base svg { width: 16px; height: 16px; display: block; fill: none; stroke: var(--line-strong); stroke-width: 1.7; }
+.stars-base svg { width: 16px; height: 16px; display: block; fill: none; stroke: var(--muted); stroke-width: 1.7; }
 .stars-fill { position: absolute; top: 0; left: 0; overflow: hidden; white-space: nowrap; }
 .stars-fill svg { width: 16px; height: 16px; display: block; fill: #e0a33a; stroke: #e0a33a; stroke-width: 1.2; flex: none; }
-.stars-sm .st svg { width: 14px; height: 14px; display: block; fill: none; stroke: var(--line-strong); stroke-width: 1.7; }
+.stars-sm .st svg { width: 14px; height: 14px; display: block; fill: none; stroke: var(--muted); stroke-width: 1.7; }
 .stars-sm { display: flex; gap: 3px; }
 .stars-sm .st.on svg { fill: #e0a33a; stroke: #e0a33a; stroke-width: 1.2; }
 
@@ -800,7 +800,7 @@ body.home .foot { margin-top: auto; padding-top: 30px; }
   line-height: 0;
   border-radius: 6px;
 }
-.st-btn svg { width: 30px; height: 30px; display: block; fill: none; stroke: var(--line-strong); stroke-width: 1.6; transition: fill .12s ease, stroke .12s ease, transform .12s ease; }
+.st-btn svg { width: 30px; height: 30px; display: block; fill: none; stroke: var(--muted); stroke-width: 1.6; transition: fill .12s ease, stroke .12s ease, transform .12s ease; }
 .st-btn.on svg { fill: #e0a33a; stroke: #e0a33a; stroke-width: 1.1; }
 .st-btn:active svg { transform: scale(.92); }
 .field {
