@@ -13,6 +13,7 @@ jobs:
           mkdir -p dist
           cp index.html app.html app.js apps-data.js styles.css icon.svg dist/
           cp -r shots dist/shots
+          cp -r open dist/open
           if [ -f 14-icon-quran-rooms.png ]; then cp 14-icon-quran-rooms.png dist/; fi
           cp -r .well-known dist/.well-known
       - uses: cloudflare/wrangler-action@v3
