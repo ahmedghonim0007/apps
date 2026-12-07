@@ -33,17 +33,47 @@ def current_index(rid):
     for a in api(f'/releases/{rid}/assets'):
         if a['name'] == 'reels.json':
             with urllib.request.urlopen(a['browser_download_url'], timeout=60) as r:
-                return json.loads(r.read().decode('utf-8'))
-    return []
+                raw = r.read()
+            return json.loads(raw.decode('utf-8')), raw
+    return [], b''
 
 
-def upload(rid, idx):
+def _asset(rid, name='reels.json'):
     for a in api(f'/releases/{rid}/assets'):
-        if a['name'] == 'reels.json':
-            api(f'/releases/assets/{a["id"]}', method='DELETE')
+        if a['name'] == name:
+            return a
+    return None
+
+
+def _put(rid, body, name='reels.json'):
+    last = None
+    for attempt in range(3):
+        try:
+            return api(f'/releases/{rid}/assets?name={name}', method='POST', data=body,
+                       ctype='application/json')
+        except Exception as e:                      # retry, then restore
+            last = e
+            time.sleep(2 + attempt * 3)
+    raise last
+
+
+def upload(rid, idx, old_bytes):
+    """Replace reels.json without ever leaving the release short.
+
+    GitHub cannot overwrite an asset, so the old one has to go first. The old
+    bytes are held in memory and put back if the new upload fails.
+    """
     body = json.dumps(idx, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
-    api(f'/releases/{rid}/assets?name=reels.json', method='POST', data=body,
-        ctype='application/json')
+    a = _asset(rid)
+    if a is not None:
+        api(f'/releases/assets/{a["id"]}', method='DELETE')
+    try:
+        _put(rid, body)
+    except Exception as e:
+        print('upload failed, restoring the previous index:', repr(e)[:120])
+        if old_bytes:
+            _put(rid, old_bytes)
+        raise
 
 
 def main():
@@ -52,7 +82,7 @@ def main():
         print('queue empty; nothing to publish')
         return 0
     rid = release_id()
-    idx = current_index(rid)
+    idx, old_bytes = current_index(rid)
     live_ids = {r.get('id') for r in idx}
     queue = [q for q in queue if q.get('id') not in live_ids]
     if not queue:
@@ -64,8 +94,15 @@ def main():
         tail = collections.Counter(r.get('section', 'توعية') for r in (idx + picked)[-12:])
         k = min(range(len(queue)), key=lambda j: (tail.get(queue[j].get('section'), 0), j))
         picked.append(queue.pop(k))
+    if len(idx) < 200:                 # a short read must never become a short catalogue
+        print('refusing to publish: live index read as', len(idx), 'clips')
+        return 1
+    before = len(idx)
     idx.extend(picked)
-    upload(rid, idx)
+    if len(idx) < before:
+        print('refusing to publish: new index is smaller than the live one')
+        return 1
+    upload(rid, idx, old_bytes)
     json.dump(queue, open(QUEUE, 'w', encoding='utf-8'), ensure_ascii=False)
     print('published', len(picked), [(p['id'], p.get('section')) for p in picked])
     print('index now', len(idx), 'queue left', len(queue))
