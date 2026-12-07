@@ -130,6 +130,11 @@ function paintRelease(app) {
     if (!info) return;
     const v = document.getElementById("vVersion");
     const sz = document.getElementById("vSize");
+    // الإصدار المعروض هو الإصدار المنشور فعلاً، مش رقم مكتوب في البيانات
+    if (info.tag) {
+      const tag = String(info.tag).replace(/^v/i, "").trim();
+      if (v && tag) v.textContent = tag;
+    }
     const metaSize = document.getElementById("metaSize");
     const sizeLine = document.getElementById("sizeLine");
     if (info.bytes) {
