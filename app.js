@@ -2,7 +2,7 @@
 
 const $ = (s, r = document) => r.querySelector(s);
 
-function icon(name) {
+function icon() {
   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M4 20h16"/></svg>`;
 }
 
@@ -17,11 +17,8 @@ function appUrl(app) {
 function renderHeader(root) {
   root.innerHTML = `
     <a class="top" href="index.html">
-      <img class="mark" src="${APPS[0].icon}" alt="">
-      <div>
-        <h1>${STORE.name}</h1>
-        <p>${STORE.tagline}</p>
-      </div>
+      <h1>${STORE.name}</h1>
+      <p>${STORE.tagline}</p>
     </a>`;
 }
 
@@ -29,36 +26,12 @@ function renderHeader(root) {
 function renderHome() {
   renderHeader($("#header"));
 
-  const featured = APPS[0];
-  $("#featured").innerHTML = `
-    <a class="featured" href="${appUrl(featured)}">
-      <div class="featured-head">
-        <img src="${featured.icon}" alt="${featured.name}">
-        <div>
-          <span class="badge-new">جديد</span>
-          <h2>${featured.name}</h2>
-          <p class="sub">${featured.tagline}</p>
-        </div>
-      </div>
-      <div class="meta-row">
-        <span class="chip">${featured.category}</span>
-        <span class="chip">الإصدار ${featured.version}</span>
-        <span class="chip">${featured.size}</span>
-        <span class="chip">مجاني</span>
-      </div>
-      <div class="btn">${icon()}<span>تثبيت</span></div>
-    </a>`;
-
   $("#count").textContent = `${APPS.length} ${APPS.length === 1 ? "تطبيق" : "تطبيقات"}`;
   $("#grid").innerHTML = APPS.map(
     (a) => `
-    <a class="card" href="${appUrl(a)}">
-      <img src="${a.icon}" alt="">
-      <div class="info">
-        <h4>${a.name}</h4>
-        <p>${a.tagline}</p>
-      </div>
-      <span class="go">تثبيت</span>
+    <a class="tile" href="${appUrl(a)}">
+      <img src="${a.icon}" alt="${a.name}">
+      <span>${a.name}</span>
     </a>`
   ).join("");
 
@@ -71,7 +44,7 @@ function renderApp() {
   const app = bySlug(slug);
 
   if (!app) {
-    $("#app").innerHTML = `<div class="empty">التطبيق مش موجود. <a href="index.html" style="color:var(--gold)">ارجع للمتجر</a></div>`;
+    $("#app").innerHTML = `<div class="empty">التطبيق مش موجود. <a href="index.html" style="color:var(--accent)">ارجع للمتجر</a></div>`;
     return;
   }
   document.title = `${app.name} — ${STORE.name}`;
@@ -99,11 +72,11 @@ function renderApp() {
     <div class="install-block">
       <div class="stats">
         <div><b>${app.version}</b><span>الإصدار</span></div>
-        <div><b>${app.size}</b><span>الحجم</span></div>
         <div><b>مجاني</b><span>السعر</span></div>
+        <div><b>أندرويد</b><span>النظام</span></div>
       </div>
       <a class="btn" href="${app.apk}" rel="nofollow noopener" download>${icon()}<span>تثبيت</span></a>
-      <p class="hint">${app.minAndroid} · ملف APK بينزّل على طول</p>
+      <p class="hint">${app.minAndroid} · التحميل بيبدأ على طول</p>
     </div>
 
     ${shots}
