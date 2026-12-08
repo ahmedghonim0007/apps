@@ -23,9 +23,8 @@ const APPS = [
     fileName: "quran-rooms.apk",
     updated: "ديسمبر 2026",
     minAndroid: "أندرويد 6 وأحدث",
-    // اللينك الثابت اللي بيوصل دايمًا لآخر إصدار:
-    // https://github.com/ahmedghonim0007/quran-rooms-app/releases/latest/download/quran-rooms-arm64.apk
-    apk: "https://github.com/ahmedghonim0007/quran-rooms-app/releases/latest/download/quran-rooms-arm64.apk",
+    // اللينك الثابت اللي بيوصل دايمًا لآخر إصدار: الـWorker بيحوّل على أحدث ملف منشور
+    apk: "https://quran-rooms-dl.ahmedghonim0007.workers.dev/dl",
     description:
       "تطبيق عربي بالكامل للقرآن الكريم. مكتبة فيها قرّاء تختار منهم وتسمع براحتك، ومصاحف كاملة، وقسم للابتهالات فيه تسجيلات من الإذاعة المصرية، وقسم للأذان. وفيه ريلز قصيرة تتفرج عليها، تشاركها، أو تحفظها على تليفونك. المحتوى كله من غير موسيقى، والواجهة من اليمين للشمال. وقريبًا الجانب الاجتماعي: تتابع اللي بتحبه وتشارك أصحابك.",
     features: [

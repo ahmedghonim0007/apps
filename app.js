@@ -107,19 +107,18 @@ function nativeDownload(app) {
   a.remove();
 }
 
-/* الحجم والإصدار من الإصدار المنشور نفسه، مش أرقام مكتوبة في الصفحة */
-const RELEASE_API = "https://api.github.com/repos/ahmedghonim0007/quran-rooms-app/releases/latest";
+/* الحجم والإصدار من نفس المصدر اللي بيخدم التحميل، مش أرقام مكتوبة في الصفحة.
+   الـWorker بيقرأ آخر إصدار منشور ويرجّع الإصدار والحجم والملف، فالرقم هنا بيمشي
+   لوحده مع كل إصدار جديد من غير أي خطوة يدوية. */
+const RELEASE_API = "https://quran-rooms-dl.ahmedghonim0007.workers.dev/meta";
 
 function loadReleaseInfo(app) {
-  return fetch(RELEASE_API, { cache: "no-store", headers: { Accept: "application/vnd.github+json" } })
+  return fetch(RELEASE_API, { cache: "no-store" })
     .then((r) => (r.ok ? r.json() : null))
-    .then((rel) => {
-      if (!rel) return null;
-      const assets = Array.isArray(rel.assets) ? rel.assets : [];
-      const asset =
-        assets.find((a) => a.name === (app.assetName || "quran-rooms-arm64.apk")) || assets[0];
-      releaseBytes = asset && asset.size ? asset.size : 0;
-      releaseTag = rel.tag_name || null;
+    .then((m) => {
+      if (!m || !m.version) return null;
+      releaseBytes = Number(m.size) || 0;
+      releaseTag = "v" + String(m.version).replace(/^v/i, "");
       return { bytes: releaseBytes, tag: releaseTag };
     })
     .catch(() => null);
@@ -187,7 +186,7 @@ function renderApp() {
   document.title = `${app.name} — ${STORE.name}`;
 
   // الحالة بتيجي من الجهاز بس: مفيش localStorage ومفيش ذاكرة زيارة قديمة
-  const label = "تثبيت";
+  const label = "تحميل التطبيق";
   const hint = "التحميل بيبدأ على طول";
 
   const gallery = app.screenshots && app.screenshots.length
@@ -228,6 +227,7 @@ function renderApp() {
 
       <p class="hint" id="btnHint">${app.minAndroid} · ${hint}</p>
       <p class="hint size-line" id="sizeLine" hidden></p>
+      <p class="hint over-old">يُثبَّت فوق النسخة القديمة دون إلغاء التثبيت.</p>
       <p class="fine" id="stateNote">الحالة بتتحدد لما التحميل يخلص وترجع للصفحة.</p>
     </div>
 
@@ -483,7 +483,7 @@ function paintActions(app) {
 
   if (!installedThisSession) {
     row.className = "btn-row one";
-    row.innerHTML = `<button class="btn" id="installBtn" type="button">${DL}<span>تثبيت</span></button>`;
+    row.innerHTML = `<button class="btn" id="installBtn" type="button">${DL}<span>تحميل التطبيق</span></button>`;
   } else if (hasUpdate) {
     row.className = "btn-row";
     row.innerHTML = `<button class="btn" id="installBtn" type="button">${DL}<span>تحديث${
