@@ -21,7 +21,7 @@ const APPS = [
     packageId: "com.quranrooms.app",
     fileName: "quran-rooms.apk",
     updated: "ديسمبر 2026",
-    minAndroid: "أندرويد 6 وأحدث",
+    minAndroid: "أندرويد 8 وأحدث",
     // لينك مباشر لملف آخر إصدار على جيت هاب. الصفحة بتقرا آخر إصدار منشور من
     // GitHub API وتحدّث اللينك لوحده، والسطر ده بيفضل شغال لو الـAPI ما رجعش.
     apk: "https://github.com/ahmedghonim0007/quran-rooms-app/releases/download/v1.0.169/quran-rooms-1.0.169-arm64-small.apk",
