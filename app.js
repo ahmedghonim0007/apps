@@ -99,7 +99,7 @@ function mb(n) {
 
 function nativeDownload(app) {
   const a = document.createElement("a");
-  a.href = app.apk;
+  a.href = releaseUrl || app.apk;
   a.rel = "nofollow noopener";
   a.download = "";
   document.body.appendChild(a);
@@ -108,17 +108,22 @@ function nativeDownload(app) {
 }
 
 /* الحجم والإصدار من نفس المصدر اللي بيخدم التحميل، مش أرقام مكتوبة في الصفحة.
-   الـWorker بيقرأ آخر إصدار منشور ويرجّع الإصدار والحجم والملف، فالرقم هنا بيمشي
-   لوحده مع كل إصدار جديد من غير أي خطوة يدوية. */
-const RELEASE_API = "https://quran-rooms-dl.ahmedghonim0007.workers.dev/meta";
+   الـAPI بتاع جيت هاب بيرجّع آخر إصدار منشور: رقمه وحجمه ولينك ملفه، فالرقم
+   واللينك هنا بيمشوا لوحدهم مع كل إصدار جديد من غير أي خطوة يدوية. */
+const RELEASE_API = "https://api.github.com/repos/ahmedghonim0007/quran-rooms-app/releases/latest";
 
 function loadReleaseInfo(app) {
   return fetch(RELEASE_API, { cache: "no-store" })
     .then((r) => (r.ok ? r.json() : null))
     .then((m) => {
-      if (!m || !m.version) return null;
-      releaseBytes = Number(m.size) || 0;
-      releaseTag = "v" + String(m.version).replace(/^v/i, "");
+      if (!m) return null;
+      const assets = m.assets || [];
+      const apk = assets.find((a) => /\.apk$/i.test(a.name || "")) || assets[0];
+      const version = String(m.tag_name || "").replace(/^v/i, "").trim();
+      if (!version) return null;
+      releaseBytes = Number(apk && apk.size) || 0;
+      releaseTag = "v" + version;
+      if (apk && apk.browser_download_url) releaseUrl = apk.browser_download_url;
       return { bytes: releaseBytes, tag: releaseTag };
     })
     .catch(() => null);
@@ -468,6 +473,7 @@ let pendingReturn = false;
 let leftAfterDownload = false;
 let releaseBytes = 0;
 let releaseTag = null;
+let releaseUrl = null;
 let currentApp = null;
 
 function stateNoteText() {
