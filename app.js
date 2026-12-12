@@ -112,8 +112,14 @@ function nativeDownload(app) {
    واللينك هنا بيمشوا لوحدهم مع كل إصدار جديد من غير أي خطوة يدوية. */
 const RELEASE_API = "https://api.github.com/repos/ahmedghonim0007/quran-rooms-app/releases/latest";
 
+/* كل تطبيق بيقرا إصداره من ريبو جيت هاب بتاعه (app.repo)، ولو مفيش بيرجع لريبو سكون. */
+function releaseApiFor(app) {
+  const repo = (app && app.repo) || "quran-rooms-app";
+  return `https://api.github.com/repos/ahmedghonim0007/${repo}/releases/latest`;
+}
+
 function loadReleaseInfo(app) {
-  return fetch(RELEASE_API, { cache: "no-store" })
+  return fetch(releaseApiFor(app), { cache: "no-store" })
     .then((r) => (r.ok ? r.json() : null))
     .then((m) => {
       if (!m) return null;
