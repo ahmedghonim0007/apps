@@ -15,6 +15,7 @@ jobs:
           cp -r shots dist/shots
           cp -r open dist/open
           cp -r squares dist/squares
+          cp -r strangersplus dist/strangersplus
           if [ -f 14-icon-quran-rooms.png ]; then cp 14-icon-quran-rooms.png dist/; fi
           cp -r .well-known dist/.well-known
       - uses: cloudflare/wrangler-action@v3
