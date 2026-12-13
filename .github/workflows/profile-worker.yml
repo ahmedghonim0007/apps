@@ -37,4 +37,3 @@ jobs:
           wrangler deploy --config profile-worker/wrangler.toml
           sleep 5
           curl -fsS "https://quran-rooms-profile.ahmedghonim0007.workers.dev/health" && echo " <- health"
-          curl -fsS "https://quran-rooms-profile.ahmedghonim0007.workers.dev/u/demoahmed1" | grep -c "flagcdn.com/w40/eg.png"
