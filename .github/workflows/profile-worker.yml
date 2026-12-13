@@ -22,13 +22,13 @@ jobs:
         run: |
           set -e
           npm i -g wrangler@3 > /dev/null 2>&1
-          wrangler --version
-          ID=$(wrangler kv namespace list | jq -r '.[] | select(.title=="quran-rooms-profile") | .id' | head -1)
+          API="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/storage/kv/namespaces"
+          AUTH="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
+          ID=$(curl -fsS -H "$AUTH" "$API?per_page=100" | jq -r '.result[]? | select(.title=="quran-rooms-profile") | .id' | head -1)
           echo "namespace before: ${ID:-none}"
           if [ -z "$ID" ]; then
-            OUT=$(wrangler kv namespace create quran-rooms-profile)
-            echo "$OUT"
-            ID=$(echo "$OUT" | grep -oE '[a-f0-9]{32}' | head -1)
+            ID=$(curl -fsS -H "$AUTH" -H 'content-type: application/json' \
+              -d '{"title":"quran-rooms-profile"}' "$API" | jq -r '.result.id // empty')
           fi
           test -n "$ID"
           echo "namespace: $ID"
@@ -37,3 +37,4 @@ jobs:
           wrangler deploy --config profile-worker/wrangler.toml
           sleep 5
           curl -fsS "https://quran-rooms-profile.ahmedghonim0007.workers.dev/health" && echo " <- health"
+          curl -fsS "https://quran-rooms-profile.ahmedghonim0007.workers.dev/u/demoahmed1" | grep -c "flagcdn.com/w40/eg.png"
