@@ -120,29 +120,6 @@ function releaseApiFor(app) {
 }
 
 function loadReleaseInfo(app) {
-  const repo = (app && app.repo) || "quran-rooms-app";
-  // السيرفر هو اللي بيقرا الإصدار وحجم الباتش (المتصفح مايقدرش يقرا ملفات
-  // الإصدارات من جيت هاب). لو وقع، بنرجع لقراءة الإصدار من جيت هاب مباشرة
-  // من غير حجم باتش.
-  return fetch("/api/release?repo=" + encodeURIComponent(repo), { cache: "no-store" })
-    .then((r) => (r.ok ? r.json() : null))
-    .then((j) => {
-      if (!j || !j.version) return loadReleaseInfoDirect(app);
-      releaseBytes = Number(j.apkSize) || 0;
-      releaseTag = "v" + j.version;
-      if (j.apkUrl) releaseUrl = j.apkUrl;
-      const p = j.patch && Number(j.patch.size) > 0 ? j.patch : null;
-      return {
-        bytes: releaseBytes,
-        tag: releaseTag,
-        patchBytes: p ? Number(p.size) : 0,
-        patchFrom: p ? String(p.from || "") : "",
-      };
-    })
-    .catch(() => loadReleaseInfoDirect(app));
-}
-
-function loadReleaseInfoDirect(app) {
   return fetch(releaseApiFor(app), { cache: "no-store" })
     .then((r) => (r.ok ? r.json() : null))
     .then((m) => {
@@ -154,7 +131,7 @@ function loadReleaseInfoDirect(app) {
       releaseBytes = Number(apk && apk.size) || 0;
       releaseTag = "v" + version;
       if (apk && apk.browser_download_url) releaseUrl = apk.browser_download_url;
-      return { bytes: releaseBytes, tag: releaseTag, patchBytes: 0, patchFrom: "" };
+      return { bytes: releaseBytes, tag: releaseTag };
     })
     .catch(() => null);
 }
@@ -176,21 +153,8 @@ function paintRelease(app, tries) {
     }
     const metaSize = document.getElementById("metaSize");
     const sizeLine = document.getElementById("sizeLine");
-    const sizeLabel = document.getElementById("vSizeLabel");
-    if (info.patchBytes) {
-      // الرقم اللي بيتعرض هو حجم التحديث (الباتش)، مش البرنامج كامل
-      if (sz) sz.textContent = mb(info.patchBytes);
-      if (sizeLabel) sizeLabel.textContent = "حجم التحديث";
-      if (metaSize) metaSize.textContent = mb(info.patchBytes);
-      if (sizeLine) {
-        sizeLine.hidden = false;
-        sizeLine.textContent =
-          "ده حجم التحديث بس" + (info.patchFrom ? " (من إصدار " + info.patchFrom + ")" : "") +
-          " — مش البرنامج كامل. أول تنزيل للتطبيق بيبقى الملف الكامل " + mb(info.bytes) + ".";
-      }
-    } else if (info.bytes) {
+    if (info.bytes) {
       if (sz) sz.textContent = mb(info.bytes);
-      if (sizeLabel) sizeLabel.textContent = "حجم البرنامج";
       if (metaSize) metaSize.textContent = mb(info.bytes);
       if (sizeLine) {
         sizeLine.hidden = false;
@@ -266,7 +230,7 @@ function renderApp() {
     <div class="card install">
       <div class="stats stats-4">
         <div><b id="vVersion">—</b><span>الإصدار</span></div>
-        <div><b id="vSize">—</b><span id="vSizeLabel">الحجم</span></div>
+        <div><b id="vSize">—</b><span>الحجم</span></div>
         <div><b>مجاني</b><span>السعر</span></div>
         <div><b>أندرويد</b><span>النظام</span></div>
       </div>
