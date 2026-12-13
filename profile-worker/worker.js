@@ -130,9 +130,13 @@ function avatar(rec) {
   });
 }
 
-function flag(cc) {
+// A country's flag as a picture, not an emoji: emoji flags are blank on most
+// desktop browsers, and this page is opened from chat apps on every kind of
+// machine. flagcdn serves them free and public domain.
+function flagImg(cc) {
   if (!/^[A-Z]{2}$/.test(cc || '')) return '';
-  return String.fromCodePoint(0x1f1e6 + cc.charCodeAt(0) - 65, 0x1f1e6 + cc.charCodeAt(1) - 65);
+  const code = cc.toLowerCase();
+  return `<img class="flag" src="https://flagcdn.com/w40/${code}.png" alt="" width="20" height="15" loading="lazy">`;
 }
 
 function esc(s) {
@@ -171,7 +175,7 @@ function initials(name) {
 function page(origin, id, rec) {
   const name = rec.name || 'بدون اسم';
   const country = rec.country || '';
-  const fl = flag(rec.cc);
+  const fl = flagImg(rec.cc);
   const hasPhoto = !!rec.photo;
   const img = `${origin}/a/${id}`;
   const title = `${name}${country ? ' — ' + country : ''}`;
@@ -225,6 +229,7 @@ ${hasPhoto ? `<meta property="og:image" content="${esc(img)}">\n<meta name="twit
   h1 { font-size: 22px; margin: 0 0 6px; font-weight: 800; }
   .country { font-size: 14px; color: #9fb0c6; margin: 0; }
   .country b { color: #dfe8f4; font-weight: 600; }
+  .country .flag { vertical-align: -2px; margin-left: 6px; border-radius: 3px; }
   .bio { font-size: 13.5px; line-height: 1.9; color: #93a2b8; margin: 14px 0 0; }
   .btn {
     display: block; margin: 22px auto 0; padding: 13px 18px;
@@ -240,7 +245,7 @@ ${hasPhoto ? `<meta property="og:image" content="${esc(img)}">\n<meta name="twit
     <div class="brand">سكون</div>
     ${avatarBox}
     <h1>${esc(name)}</h1>
-    ${country ? `<p class="country">${fl ? `<span aria-hidden="true">${fl}</span> ` : ''}<b>${esc(country)}</b></p>` : ''}
+    ${country ? `<p class="country">${fl}<b>${esc(country)}</b></p>` : ''}
     ${rec.bio ? `<p class="bio">${esc(rec.bio)}</p>` : ''}
     <a class="btn" href="${APP_PAGE}">افتح تطبيق سكون</a>
     <p class="foot">هذه صفحة عامة على سكون</p>
