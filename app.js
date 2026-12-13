@@ -120,6 +120,29 @@ function releaseApiFor(app) {
 }
 
 function loadReleaseInfo(app) {
+  const repo = (app && app.repo) || "quran-rooms-app";
+  // السيرفر هو اللي بيقرا الإصدار وحجم الباتش (المتصفح مايقدرش يقرا ملفات
+  // الإصدارات من جيت هاب). لو وقع، بنرجع لقراءة الإصدار من جيت هاب مباشرة
+  // من غير حجم باتش.
+  return fetch("/api/release?repo=" + encodeURIComponent(repo), { cache: "no-store" })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((j) => {
+      if (!j || !j.version) return null;
+      releaseBytes = Number(j.apkSize) || 0;
+      releaseTag = "v" + j.version;
+      if (j.apkUrl) releaseUrl = j.apkUrl;
+      const p = j.patch && Number(j.patch.size) > 0 ? j.patch : null;
+      return {
+        bytes: releaseBytes,
+        tag: releaseTag,
+        patchBytes: p ? Number(p.size) : 0,
+        patchFrom: p ? String(p.from || "") : "",
+      };
+    })
+    .catch(() => loadReleaseInfoDirect(app));
+}
+
+function loadReleaseInfoDirect(app) {
   return fetch(releaseApiFor(app), { cache: "no-store" })
     .then((r) => (r.ok ? r.json() : null))
     .then((m) => {
@@ -131,30 +154,7 @@ function loadReleaseInfo(app) {
       releaseBytes = Number(apk && apk.size) || 0;
       releaseTag = "v" + version;
       if (apk && apk.browser_download_url) releaseUrl = apk.browser_download_url;
-      // الـupdate.json هو اللي فيه حجم الباتش لكل نسخة قديمة. من غيره بنعرض
-      // حجم الملف الكامل زي الأول.
-      const man = assets.find((a) => /^update\.json$/i.test(a.name || ""));
-      if (!man || !man.browser_download_url) return { bytes: releaseBytes, tag: releaseTag };
-      return fetch(man.browser_download_url, { cache: "no-store" })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((u) => {
-          const patches = (u && u.patches) || {};
-          // أحدث نسخة قديمة عندها باتش = اللي أغلب الناس هتحدّث منها
-          const olds = Object.keys(patches).filter((k) => k !== version);
-          olds.sort((a, b) => {
-            const pa = a.split(".").map(Number);
-            const pb = b.split(".").map(Number);
-            for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-              const d = (pb[i] || 0) - (pa[i] || 0);
-              if (d) return d;
-            }
-            return 0;
-          });
-          const from = olds[0];
-          const patchBytes = from ? Number(patches[from].size) || 0 : 0;
-          return { bytes: releaseBytes, tag: releaseTag, patchBytes, patchFrom: from || "" };
-        })
-        .catch(() => ({ bytes: releaseBytes, tag: releaseTag }));
+      return { bytes: releaseBytes, tag: releaseTag, patchBytes: 0, patchFrom: "" };
     })
     .catch(() => null);
 }
