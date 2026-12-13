@@ -131,7 +131,30 @@ function loadReleaseInfo(app) {
       releaseBytes = Number(apk && apk.size) || 0;
       releaseTag = "v" + version;
       if (apk && apk.browser_download_url) releaseUrl = apk.browser_download_url;
-      return { bytes: releaseBytes, tag: releaseTag };
+      // الـupdate.json هو اللي فيه حجم الباتش لكل نسخة قديمة. من غيره بنعرض
+      // حجم الملف الكامل زي الأول.
+      const man = assets.find((a) => /^update\.json$/i.test(a.name || ""));
+      if (!man || !man.browser_download_url) return { bytes: releaseBytes, tag: releaseTag };
+      return fetch(man.browser_download_url, { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((u) => {
+          const patches = (u && u.patches) || {};
+          // أحدث نسخة قديمة عندها باتش = اللي أغلب الناس هتحدّث منها
+          const olds = Object.keys(patches).filter((k) => k !== version);
+          olds.sort((a, b) => {
+            const pa = a.split(".").map(Number);
+            const pb = b.split(".").map(Number);
+            for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+              const d = (pb[i] || 0) - (pa[i] || 0);
+              if (d) return d;
+            }
+            return 0;
+          });
+          const from = olds[0];
+          const patchBytes = from ? Number(patches[from].size) || 0 : 0;
+          return { bytes: releaseBytes, tag: releaseTag, patchBytes, patchFrom: from || "" };
+        })
+        .catch(() => ({ bytes: releaseBytes, tag: releaseTag }));
     })
     .catch(() => null);
 }
@@ -153,8 +176,21 @@ function paintRelease(app, tries) {
     }
     const metaSize = document.getElementById("metaSize");
     const sizeLine = document.getElementById("sizeLine");
-    if (info.bytes) {
+    const sizeLabel = document.getElementById("vSizeLabel");
+    if (info.patchBytes) {
+      // الرقم اللي بيتعرض هو حجم التحديث (الباتش)، مش البرنامج كامل
+      if (sz) sz.textContent = mb(info.patchBytes);
+      if (sizeLabel) sizeLabel.textContent = "حجم التحديث";
+      if (metaSize) metaSize.textContent = mb(info.patchBytes);
+      if (sizeLine) {
+        sizeLine.hidden = false;
+        sizeLine.textContent =
+          "ده حجم التحديث بس" + (info.patchFrom ? " (من إصدار " + info.patchFrom + ")" : "") +
+          " — مش البرنامج كامل. أول تنزيل للتطبيق بيبقى الملف الكامل " + mb(info.bytes) + ".";
+      }
+    } else if (info.bytes) {
       if (sz) sz.textContent = mb(info.bytes);
+      if (sizeLabel) sizeLabel.textContent = "حجم البرنامج";
       if (metaSize) metaSize.textContent = mb(info.bytes);
       if (sizeLine) {
         sizeLine.hidden = false;
@@ -230,7 +266,7 @@ function renderApp() {
     <div class="card install">
       <div class="stats stats-4">
         <div><b id="vVersion">—</b><span>الإصدار</span></div>
-        <div><b id="vSize">—</b><span>الحجم</span></div>
+        <div><b id="vSize">—</b><span id="vSizeLabel">الحجم</span></div>
         <div><b>مجاني</b><span>السعر</span></div>
         <div><b>أندرويد</b><span>النظام</span></div>
       </div>
