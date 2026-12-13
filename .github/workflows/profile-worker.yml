@@ -1,0 +1,39 @@
+name: profile-worker
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'profile-worker/**'
+      - '.github/workflows/profile-worker.yml'
+  workflow_dispatch:
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: deploy the public profile worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -e
+          npm i -g wrangler@3 > /dev/null 2>&1
+          wrangler --version
+          ID=$(wrangler kv namespace list | jq -r '.[] | select(.title=="quran-rooms-profile") | .id' | head -1)
+          echo "namespace before: ${ID:-none}"
+          if [ -z "$ID" ]; then
+            OUT=$(wrangler kv namespace create quran-rooms-profile)
+            echo "$OUT"
+            ID=$(echo "$OUT" | grep -oE '[a-f0-9]{32}' | head -1)
+          fi
+          test -n "$ID"
+          echo "namespace: $ID"
+          sed -i "s/REPLACE_KV_ID/$ID/" profile-worker/wrangler.toml
+          grep -A2 kv_namespaces profile-worker/wrangler.toml
+          wrangler deploy --config profile-worker/wrangler.toml
+          sleep 5
+          curl -fsS "https://quran-rooms-profile.ahmedghonim0007.workers.dev/health" && echo " <- health"

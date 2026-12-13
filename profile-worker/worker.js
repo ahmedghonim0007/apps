@@ -1,0 +1,250 @@
+// Public profile pages for سكون.
+//
+// One fixed link per person: /u/<id>. It opens in any browser, with no app and
+// no sign-in, and shows only what the person chose to publish: name, country,
+// picture. The phone writes its own record with a secret it keeps locally, so
+// nobody else can change it, and nobody can read anything that was not
+// published here.
+//
+//   GET  /u/<id>        the page (Arabic, RTL, ready to be previewed in a chat)
+//   GET  /p/<id>        the same record as JSON
+//   GET  /a/<id>        the picture
+//   POST /api/publish   the phone's write: {id, secret, name, country, cc, bio, photo, photoType}
+
+const CORS = {
+  'access-control-allow-origin': '*',
+  'access-control-allow-headers': 'content-type',
+  'access-control-allow-methods': 'GET, POST, OPTIONS',
+};
+
+const MAX_PHOTO = 700 * 1024; // base64 characters, about 500 KB of picture
+const APP_PAGE = 'https://ghonim-dml.pages.dev/app?a=quran-rooms';
+
+export default {
+  async fetch(req, env) {
+    const url = new URL(req.url);
+    if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
+    if (url.pathname === '/health') return new Response('ok');
+
+    if (url.pathname === '/api/publish') {
+      if (req.method !== 'POST') return json({ error: 'method' }, 405);
+      return publish(req, env);
+    }
+
+    const m = url.pathname.match(/^\/(u|p|a)\/([a-z0-9]{6,16})$/);
+    if (!m) return notFound();
+    const kind = m[1];
+    const id = m[2];
+
+    let rec = null;
+    try {
+      rec = await env.PROFILES.get('p:' + id, { type: 'json' });
+    } catch (e) {
+      return new Response('storage unavailable', { status: 503, headers: CORS });
+    }
+    if (!rec) return notFound();
+
+    if (kind === 'p') return json(publicFields(id, rec));
+    if (kind === 'a') return avatar(rec);
+    return new Response(page(url.origin, id, rec), {
+      headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=60' },
+    });
+  },
+};
+
+function publicFields(id, rec) {
+  return {
+    id,
+    name: rec.name || '',
+    country: rec.country || '',
+    cc: rec.cc || '',
+    bio: rec.bio || '',
+    photo: !!rec.photo,
+    updated: rec.updated || 0,
+  };
+}
+
+async function publish(req, env) {
+  let body;
+  try {
+    body = await req.json();
+  } catch (e) {
+    return json({ error: 'bad json' }, 400);
+  }
+  const id = String(body.id || '').trim().toLowerCase();
+  const secret = String(body.secret || '');
+  const name = String(body.name || '').trim();
+  const country = String(body.country || '').trim();
+  const cc = String(body.cc || '').trim().toUpperCase();
+  const bio = String(body.bio || '').trim();
+  let photo = typeof body.photo === 'string' ? body.photo : '';
+  let photoType = String(body.photoType || 'jpeg').toLowerCase();
+
+  if (!/^[a-z0-9]{6,16}$/.test(id)) return json({ error: 'bad id' }, 400);
+  if (secret.length < 16 || secret.length > 64) return json({ error: 'bad secret' }, 400);
+  if (!name || name.length > 40) return json({ error: 'bad name' }, 400);
+  if (country.length > 40) return json({ error: 'bad country' }, 400);
+  if (cc && !/^[A-Z]{2}$/.test(cc)) return json({ error: 'bad cc' }, 400);
+  if (bio.length > 200) return json({ error: 'bad bio' }, 400);
+  if (photo.length > MAX_PHOTO) return json({ error: 'photo too big' }, 413);
+  if (photo && !/^[A-Za-z0-9+/=]+$/.test(photo.slice(0, 200))) return json({ error: 'bad photo' }, 400);
+  if (photoType !== 'png') photoType = 'jpeg';
+
+  const key = 'p:' + id;
+  let existing = null;
+  try {
+    existing = await env.PROFILES.get(key, { type: 'json' });
+  } catch (e) {
+    return json({ error: 'storage unavailable' }, 503);
+  }
+  if (existing && existing.secret !== secret) return json({ error: 'forbidden' }, 403);
+
+  const rec = {
+    secret,
+    name,
+    country,
+    cc,
+    bio,
+    photo: photo || (existing && existing.photo) || '',
+    photoType: photo ? photoType : (existing && existing.photoType) || 'jpeg',
+    updated: Date.now(),
+    created: (existing && existing.created) || Date.now(),
+  };
+  try {
+    await env.PROFILES.put(key, JSON.stringify(rec));
+  } catch (e) {
+    return json({ error: 'storage unavailable' }, 503);
+  }
+  return json({ ok: true, id, url: `/u/${id}`, created: !existing });
+}
+
+function avatar(rec) {
+  if (!rec || !rec.photo) return new Response('', { status: 404, headers: CORS });
+  const bytes = Uint8Array.from(atob(rec.photo), (c) => c.charCodeAt(0));
+  return new Response(bytes, {
+    headers: {
+      'content-type': rec.photoType === 'png' ? 'image/png' : 'image/jpeg',
+      'cache-control': 'public, max-age=300',
+      ...CORS,
+    },
+  });
+}
+
+function flag(cc) {
+  if (!/^[A-Z]{2}$/.test(cc || '')) return '';
+  return String.fromCodePoint(0x1f1e6 + cc.charCodeAt(0) - 65, 0x1f1e6 + cc.charCodeAt(1) - 65);
+}
+
+function esc(s) {
+  return String(s || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function notFound() {
+  return new Response(
+    `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>الصفحة غير موجودة — سكون</title>
+<style>html,body{margin:0;height:100%;background:#070d16;color:#e9eef7;font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;display:flex;align-items:center;justify-content:center;text-align:center}div{padding:24px}p{color:#93a2b8;font-size:14px}</style>
+</head><body><div><h1 style="font-size:20px">الصفحة غير موجودة</h1><p>يمكن اللينك قديم أو ناقص.</p></div></body></html>`,
+    { status: 404, headers: { 'content-type': 'text/html; charset=utf-8' } },
+  );
+}
+
+function json(obj, status = 200) {
+  return new Response(JSON.stringify(obj), {
+    status,
+    headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...CORS },
+  });
+}
+
+function initials(name) {
+  const t = String(name || '').trim();
+  if (!t) return '؟';
+  return t.split(/\s+/).slice(0, 2).map((w) => w[0]).join('');
+}
+
+function page(origin, id, rec) {
+  const name = rec.name || 'بدون اسم';
+  const country = rec.country || '';
+  const fl = flag(rec.cc);
+  const hasPhoto = !!rec.photo;
+  const img = `${origin}/a/${id}`;
+  const title = `${name}${country ? ' — ' + country : ''}`;
+  const desc = country ? `${name} على سكون — ${country}` : `${name} على سكون`;
+  const avatarBox = hasPhoto
+    ? `<img class="ph" src="${esc(img)}" alt="${esc(name)}">`
+    : `<div class="in">${esc(initials(name))}</div>`;
+  return `<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${esc(title)} — سكون</title>
+<meta name="description" content="${esc(desc)}">
+<meta property="og:type" content="profile">
+<meta property="og:title" content="${esc(title)}">
+<meta property="og:description" content="${esc(desc)}">
+<meta property="og:site_name" content="سكون">
+${hasPhoto ? `<meta property="og:image" content="${esc(img)}">\n<meta name="twitter:card" content="summary">` : '<meta name="twitter:card" content="summary">'}
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    background: radial-gradient(120% 90% at 50% 0%, #10243c 0%, #070d16 60%) fixed, #070d16;
+    color: #e9eef7;
+    font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif;
+    display: flex; align-items: center; justify-content: center;
+    padding: 24px 18px; min-height: 100vh;
+  }
+  .card {
+    width: 100%; max-width: 420px;
+    background: linear-gradient(180deg, rgba(22,38,60,.92), rgba(11,20,33,.96));
+    border: 1px solid rgba(198,166,100,.28);
+    border-radius: 26px;
+    padding: 30px 22px 24px;
+    text-align: center;
+    box-shadow: 0 24px 60px rgba(0,0,0,.45);
+  }
+  .brand { font-size: 12px; letter-spacing: .5px; color: #c6a664; font-weight: 700; }
+  .ph, .in {
+    width: 112px; height: 112px; border-radius: 50%; object-fit: cover;
+    margin: 18px auto 14px; display: block;
+    border: 2px solid rgba(198,166,100,.45);
+  }
+  .in {
+    display: flex; align-items: center; justify-content: center;
+    background: linear-gradient(160deg, #1d3452, #0f1b2c);
+    color: #e7d3a3; font-size: 38px; font-weight: 800;
+  }
+  h1 { font-size: 22px; margin: 0 0 6px; font-weight: 800; }
+  .country { font-size: 14px; color: #9fb0c6; margin: 0; }
+  .country b { color: #dfe8f4; font-weight: 600; }
+  .bio { font-size: 13.5px; line-height: 1.9; color: #93a2b8; margin: 14px 0 0; }
+  .btn {
+    display: block; margin: 22px auto 0; padding: 13px 18px;
+    background: linear-gradient(180deg, #d8bd7d, #b9954c);
+    color: #12180f; font-weight: 800; font-size: 14px;
+    border-radius: 14px; text-decoration: none;
+  }
+  .foot { margin: 14px 0 0; font-size: 11px; color: #64748b; }
+</style>
+</head>
+<body>
+  <main class="card">
+    <div class="brand">سكون</div>
+    ${avatarBox}
+    <h1>${esc(name)}</h1>
+    ${country ? `<p class="country">${fl ? `<span aria-hidden="true">${fl}</span> ` : ''}<b>${esc(country)}</b></p>` : ''}
+    ${rec.bio ? `<p class="bio">${esc(rec.bio)}</p>` : ''}
+    <a class="btn" href="${APP_PAGE}">افتح تطبيق سكون</a>
+    <p class="foot">هذه صفحة عامة على سكون</p>
+  </main>
+</body>
+</html>`;
+}

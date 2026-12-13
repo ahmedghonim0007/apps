@@ -1,0 +1,10 @@
+name = "quran-rooms-profile"
+main = "worker.js"
+compatibility_date = "2025-01-01"
+workers_dev = true
+
+# The KV id is filled in by the deploy workflow, which looks the namespace up by
+# title and only creates it the first time.
+[[kv_namespaces]]
+binding = "PROFILES"
+id = "REPLACE_KV_ID"
