@@ -77,6 +77,9 @@ async function publish(req, env) {
   const country = String(body.country || '').trim();
   const cc = String(body.cc || '').trim().toUpperCase();
   const bio = String(body.bio || '').trim();
+  // A string replaces the picture, null clears it, and leaving it out keeps the
+  // one already there.
+  const clearPhoto = body.photo === null;
   let photo = typeof body.photo === 'string' ? body.photo : '';
   let photoType = String(body.photoType || 'jpeg').toLowerCase();
 
@@ -105,8 +108,8 @@ async function publish(req, env) {
     country,
     cc,
     bio,
-    photo: photo || (existing && existing.photo) || '',
-    photoType: photo ? photoType : (existing && existing.photoType) || 'jpeg',
+    photo: clearPhoto ? '' : (photo || (existing && existing.photo) || ''),
+    photoType: clearPhoto ? 'jpeg' : (photo ? photoType : (existing && existing.photoType) || 'jpeg'),
     updated: Date.now(),
     created: (existing && existing.created) || Date.now(),
   };
