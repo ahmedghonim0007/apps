@@ -127,7 +127,7 @@ function loadReleaseInfo(app) {
   return fetch("/api/release?repo=" + encodeURIComponent(repo), { cache: "no-store" })
     .then((r) => (r.ok ? r.json() : null))
     .then((j) => {
-      if (!j || !j.version) return null;
+      if (!j || !j.version) return loadReleaseInfoDirect(app);
       releaseBytes = Number(j.apkSize) || 0;
       releaseTag = "v" + j.version;
       if (j.apkUrl) releaseUrl = j.apkUrl;

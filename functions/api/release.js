@@ -30,7 +30,10 @@ export async function onRequest(context) {
   const api = await fetch(`https://api.github.com/repos/${OWNER}/${repo}/releases/latest`, {
     headers: { 'user-agent': 'apps-site', accept: 'application/vnd.github+json' },
   });
-  if (!api.ok) return json({ error: 'release' }, 502, 0);
+  if (!api.ok) {
+    const detail = await api.text();
+    return json({ error: 'release', status: api.status, detail: detail.slice(0, 300) }, 502, 0);
+  }
   const m = await api.json();
   const assets = m.assets || [];
   const apk = assets.find((a) => /\.apk$/i.test(a.name || '')) || assets[0];
