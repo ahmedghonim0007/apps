@@ -11,6 +11,8 @@
 //   GET  /a/<id>        the picture
 //   POST /api/publish   the phone's write: {id, secret, name, country, cc, bio, photo, photoType}
 
+import { findBlocked } from './moderation.js';
+
 const CORS = {
   'access-control-allow-origin': '*',
   'access-control-allow-headers': 'content-type',
@@ -75,6 +77,24 @@ export default {
     if (url.pathname === '/api/chat/send') {
       if (req.method !== 'POST') return json({ error: 'method' }, 405);
       return chatSend(req, env);
+    }
+    // المنشورات: the wall, one post at a time, its media, and the reactions.
+    if (url.pathname === '/api/posts/new') {
+      if (req.method !== 'POST') return json({ error: 'method' }, 405);
+      return postNew(req, env);
+    }
+    if (url.pathname === '/api/posts/wall') {
+      if (req.method !== 'GET') return json({ error: 'method' }, 405);
+      return postWall(req, env);
+    }
+    if (url.pathname === '/api/posts/react') {
+      if (req.method !== 'POST') return json({ error: 'method' }, 405);
+      return postReact(req, env);
+    }
+    const pmm = url.pathname.match(/^\/api\/posts\/media\/([0-9]{13}-[a-z0-9]{5})$/);
+    if (pmm) {
+      if (req.method !== 'GET') return json({ error: 'method' }, 405);
+      return postMedia(req, env, pmm[1]);
     }
     const dm = url.pathname.match(/^\/api\/duel\/([0-9A-Z]{6})(\/ws)?$/);
     if (dm) {
@@ -1266,4 +1286,255 @@ async function chatSend(req, env) {
     return json({ error: 'storage unavailable' }, 503);
   }
   return json({ ok: true, id, at: now, to, text });
+}
+
+// ── المنشورات ───────────────────────────────────────────────────────────────
+//
+// One wall for everyone, own gender only, newest first. A post is checked
+// before it is stored: the words are run through the list in moderation.js, and
+// a post that carries one is refused with a plain reason. Pictures and videos
+// are not read by anything here, and this comment is the honest version of that.
+
+const POST_TEXT_MAX = 1000;
+const POST_IMAGE_MAX = 1300000; // base64 characters, about 950 KB of picture
+const POST_VOICE_MAX = 3000000; // about 2 MB of recording
+const POST_VIDEO_MAX = 6000000; // about 4.4 MB of video
+const WALL_PAGE = 40;
+const REACTION_IDS = ['like', 'laugh', 'sad', 'angry'];
+
+function postId(at) {
+  const b = new Uint8Array(5);
+  crypto.getRandomValues(b);
+  let s = '';
+  for (const x of b) s += '23456789abcdefghjkmnpqrstuvwxyz'[x % 31];
+  return String(at).padStart(13, '0') + '-' + s;
+}
+
+/// The post as the wall draws it: no sub, no secret, nothing about the reader
+/// except the face he chose.
+function postCard(rec, me, myReaction) {
+  return {
+    id: rec.id,
+    name: rec.name || '',
+    author: rec.author || '',
+    country: rec.country || '',
+    cc: rec.cc || '',
+    age: rec.age || 0,
+    gender: rec.gender || '',
+    text: rec.text || '',
+    kind: rec.kind || 'text',
+    seconds: rec.seconds || 0,
+    media: rec.kind && rec.kind !== 'text' ? '/api/posts/media/' + rec.id : '',
+    at: rec.at || 0,
+    mine: !!(me && rec.sub && rec.sub === me.sub),
+    reactions: rec.reactions || {},
+    myReaction: myReaction || '',
+  };
+}
+
+/// POST /api/posts/new {kind, text, media, seconds}
+async function postNew(req, env) {
+  let body;
+  try {
+    body = await req.json();
+  } catch (e) {
+    return json({ error: 'bad json' }, 400);
+  }
+  const me = await caller(req, env);
+  if (!me) return json({ error: 'bad token' }, 401);
+  if (!me.gender) return json({ error: 'no_gender' }, 403);
+  if (!me.id) return json({ error: 'no_id' }, 403);
+
+  const kind = ['text', 'image', 'video', 'voice'].includes(body.kind)
+    ? body.kind
+    : 'text';
+  const text = String(body.text || '').trim();
+  const media = typeof body.media === 'string' ? body.media : '';
+  const seconds = Math.max(0, Math.min(600, Number(body.seconds) || 0));
+
+  if (!text && !media) return json({ error: 'empty' }, 400);
+  if (text.length > POST_TEXT_MAX) return json({ error: 'too_long' }, 413);
+  if (kind !== 'text' && !media) return json({ error: 'no_media' }, 400);
+  if (media) {
+    const cap =
+      kind === 'image'
+        ? POST_IMAGE_MAX
+        : kind === 'voice'
+          ? POST_VOICE_MAX
+          : POST_VIDEO_MAX;
+    if (media.length > cap) return json({ error: 'too_big', max: cap }, 413);
+  }
+
+  // The check, before anything is written.
+  const hit = findBlocked(text);
+  if (hit) return json({ error: 'blocked', why: 'word' }, 422);
+
+  let rec = null;
+  try {
+    rec = await env.PROFILES.get('p:' + me.id, { type: 'json' });
+  } catch (e) {
+    return json({ error: 'storage unavailable' }, 503);
+  }
+  if (!rec || !rec.name) return json({ error: 'no_profile' }, 403);
+
+  const at = Date.now();
+  const id = postId(at);
+  const post = {
+    id,
+    sub: me.sub,
+    author: me.id,
+    name: rec.name,
+    country: rec.country || '',
+    cc: rec.cc || '',
+    age: rec.age || 0,
+    gender: rec.gender,
+    text,
+    kind,
+    seconds,
+    at,
+    reactions: { like: 0, laugh: 0, sad: 0, angry: 0 },
+  };
+  try {
+    if (media) {
+      await env.PROFILES.put('pm:' + id, JSON.stringify({ kind, data: media }));
+    }
+    await env.PROFILES.put('post:' + id, JSON.stringify(post));
+  } catch (e) {
+    return json({ error: 'storage unavailable' }, 503);
+  }
+  return json({ ok: true, post: postCard(post, me, '') });
+}
+
+/// GET /api/posts/wall[?since=<ms>] — the newest posts of the caller's own
+/// gender, newest first.
+async function postWall(req, env) {
+  const me = await caller(req, env);
+  if (!me) return json({ error: 'bad token' }, 401);
+  if (!me.gender) return json({ error: 'no_gender' }, 403);
+  const url = new URL(req.url);
+  const since = Math.max(0, Number(url.searchParams.get('since')) || 0);
+
+  let keys = [];
+  try {
+    const list = await env.PROFILES.list({ prefix: 'post:', limit: 1000 });
+    keys = (list && list.keys) || [];
+  } catch (e) {
+    return json({ error: 'storage unavailable' }, 503);
+  }
+  const page = keys.slice(-WALL_PAGE);
+  const posts = [];
+  for (const k of page) {
+    let rec = null;
+    try {
+      rec = await env.PROFILES.get(k.name, { type: 'json' });
+    } catch (e) {
+      continue;
+    }
+    if (!rec || rec.gender !== me.gender) continue;
+    if (since && (rec.at || 0) <= since) continue;
+    let mine = '';
+    try {
+      mine = (await env.PROFILES.get('pr:' + rec.id + ':' + me.sub)) || '';
+    } catch (e) {
+      mine = '';
+    }
+    posts.push(postCard(rec, me, mine));
+  }
+  posts.reverse();
+  return json({ gender: me.gender, count: posts.length, posts });
+}
+
+/// POST /api/posts/react {post, reaction} — the same face again takes it off,
+/// another one moves it.
+async function postReact(req, env) {
+  let body;
+  try {
+    body = await req.json();
+  } catch (e) {
+    return json({ error: 'bad json' }, 400);
+  }
+  const me = await caller(req, env);
+  if (!me) return json({ error: 'bad token' }, 401);
+  if (!me.gender) return json({ error: 'no_gender' }, 403);
+  const id = String(body.post || '');
+  if (!/^[0-9]{13}-[a-z0-9]{5}$/.test(id)) return json({ error: 'not found' }, 404);
+  const want = String(body.reaction || '');
+  if (!REACTION_IDS.includes(want)) return json({ error: 'bad reaction' }, 400);
+
+  let rec = null;
+  try {
+    rec = await env.PROFILES.get('post:' + id, { type: 'json' });
+  } catch (e) {
+    return json({ error: 'storage unavailable' }, 503);
+  }
+  // Same rule as everywhere else: a post of the other gender does not exist.
+  if (!rec || rec.gender !== me.gender) return json({ error: 'not found' }, 404);
+
+  const key = 'pr:' + id + ':' + me.sub;
+  let had = '';
+  try {
+    had = (await env.PROFILES.get(key)) || '';
+  } catch (e) {
+    had = '';
+  }
+  const counts = { like: 0, laugh: 0, sad: 0, angry: 0, ...(rec.reactions || {}) };
+  let now = want;
+  if (had === want) {
+    counts[want] = Math.max(0, (counts[want] || 0) - 1);
+    now = '';
+    try {
+      await env.PROFILES.delete(key);
+    } catch (e) {}
+  } else {
+    if (had && counts[had]) counts[had] = Math.max(0, counts[had] - 1);
+    counts[want] = (counts[want] || 0) + 1;
+    try {
+      await env.PROFILES.put(key, want);
+    } catch (e) {
+      return json({ error: 'storage unavailable' }, 503);
+    }
+  }
+  try {
+    await env.PROFILES.put('post:' + id, JSON.stringify({ ...rec, reactions: counts }));
+  } catch (e) {
+    return json({ error: 'storage unavailable' }, 503);
+  }
+  return json({ ok: true, myReaction: now, reactions: counts });
+}
+
+/// GET /api/posts/media/<id> — the picture, video or voice note itself, for the
+/// same gender only, straight out of the store.
+async function postMedia(req, env, id) {
+  const me = await caller(req, env);
+  if (!me) return json({ error: 'bad token' }, 401);
+  if (!me.gender) return json({ error: 'no_gender' }, 403);
+  let rec = null;
+  try {
+    rec = await env.PROFILES.get('post:' + id, { type: 'json' });
+  } catch (e) {
+    return json({ error: 'storage unavailable' }, 503);
+  }
+  if (!rec || rec.gender !== me.gender) return json({ error: 'not found' }, 404);
+  let m = null;
+  try {
+    m = await env.PROFILES.get('pm:' + id, { type: 'json' });
+  } catch (e) {
+    return json({ error: 'storage unavailable' }, 503);
+  }
+  if (!m || !m.data) return json({ error: 'not found' }, 404);
+  const type =
+    m.kind === 'image'
+      ? 'image/jpeg'
+      : m.kind === 'voice'
+        ? 'audio/mp4'
+        : 'video/mp4';
+  const bytes = Uint8Array.from(atob(m.data), (c) => c.charCodeAt(0));
+  return new Response(bytes, {
+    status: 200,
+    headers: {
+      'content-type': type,
+      'cache-control': 'private, max-age=86400',
+      ...CORS,
+    },
+  });
 }
