@@ -83,6 +83,29 @@ export default {
           return { count: posts.length, bytes: body.length };
         });
       }
+      await step('idx_wall', async () => {
+        const ks = await idxRead(env, 'post:');
+        if (!ks) return { index: 'none' };
+        const page = ks.slice(-WALL_PAGE);
+        let n = 0;
+        let bytes = 0;
+        for (const name of page) {
+          let one = null;
+          try {
+            one = await env.PROFILES.get(name, { type: 'json' });
+          } catch (e) {
+            continue;
+          }
+          if (!one) continue;
+          n++;
+          bytes += JSON.stringify(postCard(one, { sub: one.sub, gender: one.gender, id: one.author }, '')).length;
+        }
+        return { index: ks.length, read: n, bytes };
+      });
+      await step('idx_people', async () => {
+        const ks = await idxRead(env, 'p:');
+        return ks ? { index: ks.length } : { index: 'none' };
+      });
       await step('verify_garbage', () => verifyIdToken('a.b.c', env).then((v) => ({ ok: !!v })));
       return json(out);
     }
@@ -312,6 +335,7 @@ async function publish(req, env) {
   };
   try {
     await env.PROFILES.put(key, JSON.stringify(rec));
+    await idxAdd(env, 'p:', key);
   } catch (e) {
     return json({ error: 'storage unavailable' }, 503);
   }
@@ -1031,6 +1055,53 @@ function normGender(v) {
   return '';
 }
 
+/// KV's list() is capped at a thousand calls a day for the whole account, and
+/// every wall, people, thread, friend and comment read used one, so the cap ran
+/// out and every one of those screens answered 503. Each prefix now keeps its
+/// own index under `idx:<prefix>`: the first read of a prefix builds it with a
+/// single list, and every write after that appends to it, so a day costs one
+/// list per prefix instead of one per request.
+async function idxRead(env, prefix) {
+  try {
+    const v = await env.PROFILES.get('idx:' + prefix, { type: 'json' });
+    if (v && Array.isArray(v.keys)) return v.keys;
+  } catch (e) {
+    // A broken index is rebuilt from the prefix below.
+  }
+  try {
+    const l = await env.PROFILES.list({ prefix, limit: 1000 });
+    const keys = ((l && l.keys) || []).map((k) => k.name);
+    try {
+      await env.PROFILES.put(
+        'idx:' + prefix,
+        JSON.stringify({ keys, at: Date.now() }),
+      );
+    } catch (e) {
+      // Writing the index is an optimisation; the list already answered.
+    }
+    return keys;
+  } catch (e) {
+    return null;
+  }
+}
+
+/// Keeps an index in step with a write. With no index yet it does nothing: the
+/// next read builds one from the prefix and that write is already in it.
+async function idxAdd(env, prefix, key) {
+  try {
+    const v = await env.PROFILES.get('idx:' + prefix, { type: 'json' });
+    if (!v || !Array.isArray(v.keys)) return;
+    if (v.keys.includes(key)) return;
+    v.keys.push(key);
+    await env.PROFILES.put(
+      'idx:' + prefix,
+      JSON.stringify({ keys: v.keys.slice(-2000), at: Date.now() }),
+    );
+  } catch (e) {
+    // An index that fell behind is rebuilt by the next read.
+  }
+}
+
 /// Who is asking, as far as this worker can prove: the verified account and the
 /// gender bound to it. Null when the token is missing or bad.
 async function caller(req, env) {
@@ -1227,21 +1298,16 @@ async function chatPeople(req, env) {
   if (!me) return json({ error: 'bad token' }, 401);
   if (!me.gender) return json({ error: 'no_gender' }, 403);
 
-  let keys = [];
-  try {
-    const list = await env.PROFILES.list({ prefix: 'p:', limit: 1000 });
-    keys = (list && list.keys) || [];
-  } catch (e) {
-    return json({ error: 'storage unavailable' }, 503);
-  }
+  const keys = await idxRead(env, 'p:');
+  if (!keys) return json({ error: 'storage unavailable', why: 'index' }, 503);
   const people = [];
-  for (const k of keys) {
-    const id = String(k.name || '').slice(2);
+  for (const name of keys) {
+    const id = String(name || '').slice(2);
     if (!id) continue;
     if (me.id && id === me.id) continue;
     let rec = null;
     try {
-      rec = await env.PROFILES.get(k.name, { type: 'json' });
+      rec = await env.PROFILES.get(name, { type: 'json' });
     } catch (e) {
       continue;
     }
@@ -1325,21 +1391,16 @@ async function chatThread(req, env) {
   if (!rec) return json({ error: 'not found' }, 404);
 
   const since = Math.max(0, Number(url.searchParams.get('since')) || 0);
-  let keys = [];
-  try {
-    const list = await env.PROFILES.list({ prefix: talkPrefix(me.id, to), limit: 1000 });
-    keys = (list && list.keys) || [];
-  } catch (e) {
-    return json({ error: 'storage unavailable' }, 503);
-  }
+  const keys = await idxRead(env, talkPrefix(me.id, to));
+  if (!keys) return json({ error: 'storage unavailable', why: 'index' }, 503);
   // The newest page, so a long conversation opens at its end instead of at its
-  // beginning. The key prefix is the stamp, so the list is already in order.
+  // beginning. The key prefix is the stamp, so the index is already in order.
   const page = keys.slice(-THREAD_PAGE);
   const messages = [];
-  for (const k of page) {
+  for (const name of page) {
     let m = null;
     try {
-      m = await env.PROFILES.get(k.name, { type: 'json' });
+      m = await env.PROFILES.get(name, { type: 'json' });
     } catch (e) {
       continue;
     }
@@ -1405,6 +1466,7 @@ async function chatSend(req, env) {
   const id = newLineId(now);
   try {
     await env.PROFILES.put(talkPrefix(me.id, to) + id, JSON.stringify({ from: me.id, text, at: now }));
+    await idxAdd(env, talkPrefix(me.id, to), talkPrefix(me.id, to) + id);
   } catch (e) {
     return json({ error: 'storage unavailable' }, 503);
   }
@@ -1548,6 +1610,7 @@ async function postNew(req, env) {
       await env.PROFILES.put('pm:' + id, JSON.stringify({ kind, data: media }));
     }
     await env.PROFILES.put('post:' + id, JSON.stringify(post));
+    await idxAdd(env, 'post:', 'post:' + id);
   } catch (e) {
     return json({ error: 'storage unavailable' }, 503);
   }
@@ -1563,19 +1626,14 @@ async function postWall(req, env) {
   const url = new URL(req.url);
   const since = Math.max(0, Number(url.searchParams.get('since')) || 0);
 
-  let keys = [];
-  try {
-    const list = await env.PROFILES.list({ prefix: 'post:', limit: 1000 });
-    keys = (list && list.keys) || [];
-  } catch (e) {
-    return json({ error: 'storage unavailable' }, 503);
-  }
+  const keys = await idxRead(env, 'post:');
+  if (!keys) return json({ error: 'storage unavailable', why: 'index' }, 503);
   const page = keys.slice(-WALL_PAGE);
   const posts = [];
-  for (const k of page) {
+  for (const name of page) {
     let rec = null;
     try {
-      rec = await env.PROFILES.get(k.name, { type: 'json' });
+      rec = await env.PROFILES.get(name, { type: 'json' });
     } catch (e) {
       continue;
     }
@@ -1778,6 +1836,8 @@ async function friendAsk(req, env) {
       for (const k of friendKeys(me.id, to)) {
         await env.PROFILES.put(k, JSON.stringify({ at: Date.now() }));
       }
+      await idxAdd(env, 'fd:' + me.id + ':', 'fd:' + me.id + ':' + to);
+      await idxAdd(env, 'fd:' + to + ':', 'fd:' + to + ':' + me.id);
       await env.PROFILES.delete('fr:' + me.id + ':' + to);
       return json({ ok: true, state: 'friends' });
     }
@@ -1787,6 +1847,7 @@ async function friendAsk(req, env) {
     } catch (e) {
       mine = null;
     }
+    await idxAdd(env, 'fr:' + to + ':', 'fr:' + to + ':' + me.id);
     await env.PROFILES.put(
       'fr:' + to + ':' + me.id,
       JSON.stringify({
@@ -1852,9 +1913,9 @@ async function friendList(req, env) {
   const friends = [];
   const requests = [];
   try {
-    const list = await env.PROFILES.list({ prefix: 'fd:' + me.id + ':', limit: 1000 });
-    for (const k of (list && list.keys) || []) {
-      const other = String(k.name).slice(('fd:' + me.id + ':').length);
+    const fdKeys = (await idxRead(env, 'fd:' + me.id + ':')) || [];
+    for (const name of fdKeys) {
+      const other = String(name).slice(('fd:' + me.id + ':').length);
       if (!other) continue;
       let rec = null;
       try {
@@ -1865,11 +1926,11 @@ async function friendList(req, env) {
       if (!rec || !rec.name || rec.gender !== me.gender) continue;
       friends.push(personCard(other, rec, await presenceFor(env, rec)));
     }
-    const list2 = await env.PROFILES.list({ prefix: 'fr:' + me.id + ':', limit: 200 });
-    for (const k of (list2 && list2.keys) || []) {
+    const frKeys = (await idxRead(env, 'fr:' + me.id + ':')) || [];
+    for (const name of frKeys) {
       let r = null;
       try {
-        r = await env.PROFILES.get(k.name, { type: 'json' });
+        r = await env.PROFILES.get(name, { type: 'json' });
       } catch (e) {
         continue;
       }
@@ -1949,6 +2010,7 @@ async function postComment(req, env) {
       await env.PROFILES.put('pcm:' + cid, JSON.stringify({ data: media }));
     }
     await env.PROFILES.put('pc:' + id + ':' + cid, JSON.stringify(comment));
+    await idxAdd(env, 'pc:' + id + ':', 'pc:' + id + ':' + cid);
     await env.PROFILES.put(
       'post:' + id,
       JSON.stringify({ ...rec, cm: (rec.cm || 0) + 1 }),
@@ -1988,18 +2050,13 @@ async function postComments(req, env) {
     return json({ error: 'storage unavailable' }, 503);
   }
   if (!rec || rec.gender !== me.gender) return json({ error: 'not found' }, 404);
-  let keys = [];
-  try {
-    const list = await env.PROFILES.list({ prefix: 'pc:' + id + ':', limit: 500 });
-    keys = (list && list.keys) || [];
-  } catch (e) {
-    return json({ error: 'storage unavailable' }, 503);
-  }
+  const cmKeys = await idxRead(env, 'pc:' + id + ':');
+  if (!cmKeys) return json({ error: 'storage unavailable', why: 'index' }, 503);
   const out = [];
-  for (const k of keys.slice(-100)) {
+  for (const name of cmKeys.slice(-100)) {
     let c = null;
     try {
-      c = await env.PROFILES.get(k.name, { type: 'json' });
+      c = await env.PROFILES.get(name, { type: 'json' });
     } catch (e) {
       continue;
     }
@@ -2088,6 +2145,7 @@ async function postShare(req, env) {
   };
   try {
     await env.PROFILES.put('post:' + nid, JSON.stringify(post));
+    await idxAdd(env, 'post:', 'post:' + nid);
     await env.PROFILES.put(
       'post:' + src.id,
       JSON.stringify({ ...src, shares: (src.shares || 0) + 1 }),
@@ -2125,18 +2183,13 @@ async function commentMedia(req, env, cid) {
 
   // Which post the comment belongs to is the gender check's business: walk the
   // post records until one holds this comment id.
-  let keys = [];
-  try {
-    const list = await env.PROFILES.list({ prefix: 'post:', limit: 1000 });
-    keys = (list && list.keys) || [];
-  } catch (e) {
-    return json({ error: 'storage unavailable' }, 503);
-  }
+  const keys = await idxRead(env, 'post:');
+  if (!keys) return json({ error: 'storage unavailable', why: 'index' }, 503);
   let gender = '';
-  for (const k of keys.slice(-200)) {
+  for (const name of keys.slice(-200)) {
     let held = null;
     try {
-      held = await env.PROFILES.get('pc:' + k.name.slice(5) + ':' + cid);
+      held = await env.PROFILES.get('pc:' + name.slice(5) + ':' + cid);
     } catch (e) {
       held = null;
     }
