@@ -415,12 +415,17 @@ export class DuelRoom {
         cat: room.cat,
         state: room.state,
         startAt: room.startAt,
+        // The room's own clock, so a phone with a wrong clock still works out
+        // the same start time as everybody else.
+        now: Date.now(),
         expiresAt: room.expiresAt || 0,
         qs: room.qs,
         host: { name: room.host.name, photo: room.host.photo },
         guest: room.guest ? { name: room.guest.name, photo: room.guest.photo } : null,
       }));
-      if (room.state === 'playing') this.broadcast({ t: 'start', at: room.startAt });
+      if (room.state === 'playing') {
+        this.broadcast({ t: 'start', at: room.startAt, now: Date.now() });
+      }
       return new Response(null, { status: 101, webSocket: client });
     }
 
