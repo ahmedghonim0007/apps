@@ -447,6 +447,11 @@ export class DuelRoom {
     const who = att.role === 'guest' ? 'guest' : 'host';
     const seat = room[who];
     if (!seat) return;
+    // One answer per question per player. A message that arrives twice (a
+    // retry, or a phone that reconnects) must not pay twice.
+    seat.seen = seat.seen || {};
+    if (seat.seen[i]) return;
+    seat.seen[i] = 1;
     seat.done = (seat.done || 0) + 1;
     if (c === q.right) seat.score = (seat.score || 0) + 30;
     await this.save();
