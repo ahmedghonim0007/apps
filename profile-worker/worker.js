@@ -1009,6 +1009,39 @@ async function caller(req, env) {
   };
 }
 
+/// The caller, with his profile id. A binding written before the id was kept
+/// holds the gender and no id, and then every write is refused. The phone knows
+/// its own id, so it is taken from the body, but only once the record is proved
+/// to belong to the same verified account, and the binding is healed.
+async function withId(env, me, body) {
+  if (!me) return null;
+  if (me.id) return me;
+  const id = String((body && body.id) || '').trim().toLowerCase();
+  if (!/^[a-z0-9]{6,16}$/.test(id)) return me;
+  let rec = null;
+  try {
+    rec = await env.PROFILES.get('p:' + id, { type: 'json' });
+  } catch (e) {
+    return me;
+  }
+  if (!rec || !rec.sub || rec.sub !== me.sub) return me;
+  try {
+    const bind = await env.PROFILES.get('g:' + me.sub, { type: 'json' });
+    await env.PROFILES.put(
+      'g:' + me.sub,
+      JSON.stringify({
+        ...(bind || {}),
+        gender: (bind && bind.gender) || me.gender,
+        id,
+        at: (bind && bind.at) || Date.now(),
+      }),
+    );
+  } catch (e) {
+    // Healing is a courtesy; the request goes on either way.
+  }
+  return { ...me, id };
+}
+
 /// How long after the last request a person still counts as online.
 const ONLINE_WINDOW_MS = 120000;
 
@@ -1280,7 +1313,7 @@ async function chatSend(req, env) {
   } catch (e) {
     return json({ error: 'bad json' }, 400);
   }
-  const me = await caller(req, env);
+  const me = await withId(env, await caller(req, env), body);
   if (!me) return json({ error: 'bad token' }, 401);
   if (!me.gender) return json({ error: 'no_gender' }, 403);
   if (!me.id) return json({ error: 'no_id' }, 403);
@@ -1375,7 +1408,7 @@ async function postNew(req, env) {
   } catch (e) {
     return json({ error: 'bad json' }, 400);
   }
-  const me = await caller(req, env);
+  const me = await withId(env, await caller(req, env), body);
   if (!me) return json({ error: 'bad token' }, 401);
   if (!me.gender) return json({ error: 'no_gender' }, 403);
   if (!me.id) return json({ error: 'no_id' }, 403);
@@ -1789,7 +1822,7 @@ async function postComment(req, env) {
   } catch (e) {
     return json({ error: 'bad json' }, 400);
   }
-  const me = await caller(req, env);
+  const me = await withId(env, await caller(req, env), body);
   if (!me) return json({ error: 'bad token' }, 401);
   if (!me.gender) return json({ error: 'no_gender' }, 403);
   if (!me.id) return json({ error: 'no_id' }, 403);
@@ -1822,6 +1855,7 @@ async function postComment(req, env) {
   const comment = {
     id: cid,
     sub: me.sub,
+    author: me.id,
     name: (mine && mine.name) || '',
     text,
     seconds,
@@ -1845,6 +1879,7 @@ async function postComment(req, env) {
     comment: {
       id: cid,
       name: comment.name,
+      author: me.id,
       text,
       at,
       seconds,
@@ -1890,6 +1925,7 @@ async function postComments(req, env) {
     out.push({
       id: c.id,
       name: c.name || '',
+      author: c.author || '',
       text: c.text || '',
       at: c.at || 0,
       seconds: c.seconds || 0,
@@ -1912,7 +1948,7 @@ async function postShare(req, env) {
   } catch (e) {
     return json({ error: 'bad json' }, 400);
   }
-  const me = await caller(req, env);
+  const me = await withId(env, await caller(req, env), body);
   if (!me) return json({ error: 'bad token' }, 401);
   if (!me.gender) return json({ error: 'no_gender' }, 403);
   if (!me.id) return json({ error: 'no_id' }, 403);
