@@ -658,9 +658,16 @@ export class DuelRoom {
 // resets on the first day of each calendar month, and the reset date the app
 // shows comes from the same clock this counter uses.
 
-/// How many minutes the app may sell in a month. One place, so the allowance
-/// can be set to whatever the provider's plan turns out to be.
-const POOL_MINUTES_PER_MONTH = 300;
+/// The provider's free allowance: 5,000 participant-minutes a month. One place,
+/// so a change of plan is one line.
+const POOL_MINUTES_PER_MONTH = 5000;
+
+/// The allowance is counted per participant, not per call: five minutes on the
+/// phone with a friend is ten participant-minutes. A call card is a two-person
+/// call, so a card of N minutes takes N × this from the pool. The call screen
+/// (LiveKit, in the chat app) must charge the same way: minutes × however many
+/// people are on the call.
+const PARTICIPANTS_PER_CALL = 2;
 
 /// The month the counter belongs to, in UTC: 2026-12.
 function monthKey(d = new Date()) {
@@ -704,6 +711,7 @@ export class CardPool {
       total: pool.total,
       used: pool.used,
       left,
+      participants: PARTICIPANTS_PER_CALL,
       renewsAt: renewsAt(),
     };
     if (url.pathname.endsWith('/pool')) return this.json(view);
@@ -718,24 +726,27 @@ export class CardPool {
       }
       const minutes = Number(body.minutes);
       if (!Number.isFinite(minutes) || minutes <= 0) return this.json({ error: 'minutes' }, 400);
-      if (left < minutes) {
+      // A card is a call with one other person: the pool pays for both.
+      const cost = minutes * PARTICIPANTS_PER_CALL;
+      if (left < cost) {
         // Not enough left in the pool: no card, and the app says wait.
         return this.json({ ...view, error: 'pool', issued: null }, 409);
       }
-      pool.used += minutes;
+      pool.used += cost;
       await this.state.storage.put('pool', pool);
       const code = newCardCode();
       // The codes handed out this month, so a code can be checked later.
       const issued = (await this.state.storage.get('codes')) || {};
-      issued[code] = { minutes, at: Date.now() };
+      issued[code] = { minutes, cost, at: Date.now() };
       await this.state.storage.put('codes', issued);
       return this.json({
         month: pool.month,
         total: pool.total,
         used: pool.used,
         left: Math.max(0, pool.total - pool.used),
+        participants: PARTICIPANTS_PER_CALL,
         renewsAt: renewsAt(),
-        issued: { code, minutes },
+        issued: { code, minutes, cost },
       });
     }
     return this.json({ error: 'not found' }, 404);
