@@ -147,6 +147,11 @@ async function publish(req, env) {
   if (country.length > 40) return json({ error: 'bad country' }, 400);
   if (cc && !/^[A-Z]{2}$/.test(cc)) return json({ error: 'bad cc' }, 400);
   if (bio.length > 200) return json({ error: 'bad bio' }, 400);
+  // The age the profile was registered with. It is shown on the chat's card,
+  // so it is stored with the rest; anything outside the app's own range is
+  // dropped rather than trusted.
+  const ageNum = Number.parseInt(String(body.age ?? ''), 10);
+  const age = Number.isFinite(ageNum) && ageNum >= 7 && ageNum <= 110 ? ageNum : 0;
   if (photo.length > MAX_PHOTO) return json({ error: 'photo too big' }, 413);
   if (photo && !/^[A-Za-z0-9+/=]+$/.test(photo.slice(0, 200))) return json({ error: 'bad photo' }, 400);
   if (photoType !== 'png') photoType = 'jpeg';
@@ -167,6 +172,7 @@ async function publish(req, env) {
     secret,
     sub: sub || (existing && existing.sub) || '',
     gender: gender || (existing && existing.gender) || '',
+    age: age || (existing && existing.age) || 0,
     name,
     country,
     cc,
@@ -967,6 +973,7 @@ function personCard(id, rec) {
     country: rec.country || '',
     cc: rec.cc || '',
     bio: rec.bio || '',
+    age: rec.age || 0,
     photo: !!rec.photo,
     updated: rec.updated || 0,
   };
