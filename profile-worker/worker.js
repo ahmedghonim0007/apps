@@ -100,6 +100,10 @@ export default {
       if (req.method !== 'GET') return json({ error: 'method' }, 405);
       return postWall(req, env);
     }
+    if (url.pathname === '/api/posts/share') {
+      if (req.method !== 'POST') return json({ error: 'method' }, 405);
+      return postShare(req, env);
+    }
     if (url.pathname === '/api/posts/comment') {
       if (req.method !== 'POST') return json({ error: 'method' }, 405);
       return postComment(req, env);
@@ -111,6 +115,11 @@ export default {
     if (url.pathname === '/api/posts/react') {
       if (req.method !== 'POST') return json({ error: 'method' }, 405);
       return postReact(req, env);
+    }
+    const cmm = url.pathname.match(/^\/api\/posts\/cmedia\/([0-9]{13}-[a-z0-9]{5})$/);
+    if (cmm) {
+      if (req.method !== 'GET') return json({ error: 'method' }, 405);
+      return commentMedia(req, env, cmm[1]);
     }
     const pmm = url.pathname.match(/^\/api\/posts\/media\/([0-9]{13}-[a-z0-9]{5})$/);
     if (pmm) {
@@ -1318,7 +1327,9 @@ async function chatSend(req, env) {
 
 const POST_TEXT_MAX = 1000;
 const POST_IMAGE_MAX = 1300000; // base64 characters, about 950 KB of picture
-const POST_VOICE_MAX = 3000000; // about 2 MB of recording
+// 32 kbps mono is what the app records: about 240 KB a minute, so a five-minute
+// note is about 1.2 MB, and 1.7 M of base64 is the ceiling here.
+const POST_VOICE_MAX = 1700000;
 const POST_VIDEO_MAX = 6000000; // about 4.4 MB of video
 const WALL_PAGE = 40;
 const REACTION_IDS = ['like', 'laugh', 'sad', 'angry'];
@@ -1350,6 +1361,7 @@ function postCard(rec, me, myReaction) {
     mine: !!(me && rec.sub && rec.sub === me.sub),
     mentions: rec.mentions || [],
     commentCount: rec.cm || 0,
+    shared: rec.shared || null,
     reactions: rec.reactions || {},
     myReaction: myReaction || '',
   };
@@ -1784,8 +1796,11 @@ async function postComment(req, env) {
   const id = String(body.post || '');
   if (!/^[0-9]{13}-[a-z0-9]{5}$/.test(id)) return json({ error: 'not found' }, 404);
   const text = String(body.text || '').trim();
-  if (!text) return json({ error: 'empty' }, 400);
+  const media = typeof body.media === 'string' ? body.media : '';
+  const seconds = Math.max(0, Math.min(600, Number(body.seconds) || 0));
+  if (!text && !media) return json({ error: 'empty' }, 400);
   if (text.length > COMMENT_MAX) return json({ error: 'too_long' }, 413);
+  if (media.length > POST_VOICE_MAX) return json({ error: 'too_big' }, 413);
   if (findBlocked(text)) return json({ error: 'blocked', why: 'word' }, 422);
 
   let rec = null;
@@ -1809,9 +1824,14 @@ async function postComment(req, env) {
     sub: me.sub,
     name: (mine && mine.name) || '',
     text,
+    seconds,
+    kind: media ? 'voice' : 'text',
     at,
   };
   try {
+    if (media) {
+      await env.PROFILES.put('pcm:' + cid, JSON.stringify({ data: media }));
+    }
     await env.PROFILES.put('pc:' + id + ':' + cid, JSON.stringify(comment));
     await env.PROFILES.put(
       'post:' + id,
@@ -1822,7 +1842,16 @@ async function postComment(req, env) {
   }
   return json({
     ok: true,
-    comment: { id: cid, name: comment.name, text, at, mine: true },
+    comment: {
+      id: cid,
+      name: comment.name,
+      text,
+      at,
+      seconds,
+      kind: comment.kind,
+      media: media ? '/api/posts/cmedia/' + cid : '',
+      mine: true,
+    },
     count: (rec.cm || 0) + 1,
   });
 }
@@ -1857,14 +1886,163 @@ async function postComments(req, env) {
     } catch (e) {
       continue;
     }
-    if (!c || !c.text) continue;
+    if (!c || (!c.text && c.kind !== 'voice')) continue;
     out.push({
       id: c.id,
       name: c.name || '',
-      text: c.text,
+      text: c.text || '',
       at: c.at || 0,
+      seconds: c.seconds || 0,
+      kind: c.kind || 'text',
+      media: c.kind === 'voice' ? '/api/posts/cmedia/' + c.id : '',
       mine: !!(me.sub && c.sub === me.sub),
     });
   }
   return json({ count: out.length, comments: out });
+}
+
+/// POST /api/posts/share {post, text} — someone else's post, put on his own
+/// page. The share is a post of its own: his words, and inside it the original
+/// writer's name and the original post, kept as a copy so it still reads right
+/// even if the first post is gone.
+async function postShare(req, env) {
+  let body;
+  try {
+    body = await req.json();
+  } catch (e) {
+    return json({ error: 'bad json' }, 400);
+  }
+  const me = await caller(req, env);
+  if (!me) return json({ error: 'bad token' }, 401);
+  if (!me.gender) return json({ error: 'no_gender' }, 403);
+  if (!me.id) return json({ error: 'no_id' }, 403);
+  const id = String(body.post || '');
+  if (!/^[0-9]{13}-[a-z0-9]{5}$/.test(id)) return json({ error: 'not found' }, 404);
+  const text = String(body.text || '').trim();
+  if (text.length > POST_TEXT_MAX) return json({ error: 'too_long' }, 413);
+  if (findBlocked(text)) return json({ error: 'blocked', why: 'word' }, 422);
+
+  let src = null;
+  try {
+    src = await env.PROFILES.get('post:' + id, { type: 'json' });
+  } catch (e) {
+    return json({ error: 'storage unavailable' }, 503);
+  }
+  // Same rule as everywhere else: a post of the other gender does not exist,
+  // so it cannot be shared either.
+  if (!src || src.gender !== me.gender) return json({ error: 'not found' }, 404);
+
+  let mine = null;
+  try {
+    mine = await env.PROFILES.get('p:' + me.id, { type: 'json' });
+  } catch (e) {
+    mine = null;
+  }
+  if (!mine || !mine.name) return json({ error: 'no_profile' }, 403);
+
+  const at = Date.now();
+  const nid = postId(at);
+  const post = {
+    id: nid,
+    sub: me.sub,
+    author: me.id,
+    name: mine.name,
+    country: mine.country || '',
+    cc: mine.cc || '',
+    age: mine.age || 0,
+    gender: me.gender,
+    text,
+    kind: 'share',
+    seconds: 0,
+    at,
+    mentions: [],
+    reactions: { like: 0, laugh: 0, sad: 0, angry: 0 },
+    shared: {
+      id: src.id,
+      name: src.name || '',
+      author: src.author || '',
+      at: src.at || 0,
+      text: src.text || '',
+      kind: src.kind || 'text',
+      seconds: src.seconds || 0,
+      media: src.kind && src.kind !== 'text' ? '/api/posts/media/' + src.id : '',
+    },
+  };
+  try {
+    await env.PROFILES.put('post:' + nid, JSON.stringify(post));
+  } catch (e) {
+    return json({ error: 'storage unavailable' }, 503);
+  }
+  return json({ ok: true, post: postCard(post, me, '') });
+}
+
+/// GET /api/posts/cmedia/<commentId> — the voice note inside a comment. The
+/// same rule as a post's media: the token in the query, and the post's gender.
+async function commentMedia(req, env, cid) {
+  const url = new URL(req.url);
+  const q = url.searchParams.get('t') || '';
+  let me = await caller(req, env);
+  if (!me && q) {
+    const claims = await verifyIdToken(q, env);
+    if (claims) {
+      let bind = null;
+      try {
+        bind = await env.PROFILES.get('g:' + claims.sub, { type: 'json' });
+      } catch (e) {
+        bind = null;
+      }
+      me = {
+        sub: claims.sub,
+        gender: (bind && bind.gender) || '',
+        id: (bind && bind.id) || '',
+      };
+    }
+  }
+  if (!me) return json({ error: 'bad token' }, 401);
+  if (!me.gender) return json({ error: 'no_gender' }, 403);
+
+  // Which post the comment belongs to is the gender check's business: walk the
+  // post records until one holds this comment id.
+  let keys = [];
+  try {
+    const list = await env.PROFILES.list({ prefix: 'post:', limit: 1000 });
+    keys = (list && list.keys) || [];
+  } catch (e) {
+    return json({ error: 'storage unavailable' }, 503);
+  }
+  let gender = '';
+  for (const k of keys.slice(-200)) {
+    let held = null;
+    try {
+      held = await env.PROFILES.get('pc:' + k.name.slice(5) + ':' + cid);
+    } catch (e) {
+      held = null;
+    }
+    if (!held) continue;
+    let rec = null;
+    try {
+      rec = await env.PROFILES.get(k.name, { type: 'json' });
+    } catch (e) {
+      rec = null;
+    }
+    gender = (rec && rec.gender) || '';
+    break;
+  }
+  if (gender !== me.gender) return json({ error: 'not found' }, 404);
+  let m = null;
+  try {
+    m = await env.PROFILES.get('pcm:' + cid, { type: 'json' });
+  } catch (e) {
+    return json({ error: 'storage unavailable' }, 503);
+  }
+  if (!m || !m.data) return json({ error: 'not found' }, 404);
+  const bytes = Uint8Array.from(atob(m.data), (c) => c.charCodeAt(0));
+  return new Response(bytes, {
+    status: 200,
+    headers: {
+      'content-type': 'audio/mp4',
+      'cache-control': 'private, max-age=86400',
+      ...CORS,
+    },
+  });
 }
