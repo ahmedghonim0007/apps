@@ -49,6 +49,14 @@ export default {
       if (req.method !== 'POST') return json({ error: 'method' }, 405);
       return bindGender(req, env);
     }
+    if (url.pathname === '/api/account/me') {
+      if (req.method !== 'GET') return json({ error: 'method' }, 405);
+      return accountMe(req, env);
+    }
+    if (url.pathname === '/api/account/lastseen') {
+      if (req.method !== 'POST') return json({ error: 'method' }, 405);
+      return setLastSeen(req, env);
+    }
     if (url.pathname === '/api/chat/people') {
       if (req.method !== 'GET') return json({ error: 'method' }, 405);
       return chatPeople(req, env);
@@ -917,12 +925,76 @@ async function caller(req, env) {
   } catch (e) {
     return null;
   }
+  // Being here at all is what "online" means. The mark is written at most once
+  // a minute, so a page that refreshes does not write on every request.
+  const now = Date.now();
+  if (bind && (!bind.at || now - bind.at > 60000)) {
+    try {
+      await env.PROFILES.put(
+        'g:' + claims.sub,
+        JSON.stringify({ ...bind, at: now }),
+      );
+      bind = { ...bind, at: now };
+    } catch (e) {
+      // Presence is a nicety; a failed write must never fail the request.
+    }
+  }
   return {
     sub: claims.sub,
     email: claims.email || '',
     gender: (bind && bind.gender) || '',
     id: (bind && bind.id) || '',
+    hide: !!(bind && bind.hide),
+    at: (bind && bind.at) || 0,
   };
+}
+
+/// How long after the last request a person still counts as online.
+const ONLINE_WINDOW_MS = 120000;
+
+/// What another person is allowed to know about this one. When he hides his
+/// last seen, nothing at all leaves: no dot, no time.
+function presenceOf(bind) {
+  if (!bind) return { hidden: false, online: false, lastSeen: 0 };
+  if (bind.hide) return { hidden: true, online: false, lastSeen: 0 };
+  const at = Number(bind.at) || 0;
+  const online = at > 0 && Date.now() - at < ONLINE_WINDOW_MS;
+  return { hidden: false, online, lastSeen: at };
+}
+
+/// GET /api/account/me — what the phone needs to draw its own settings.
+async function accountMe(req, env) {
+  const me = await caller(req, env);
+  if (!me) return json({ error: 'bad token' }, 401);
+  return json({ gender: me.gender, hide: me.hide });
+}
+
+/// POST /api/account/lastseen {token, hide} — the switch in his own settings.
+/// It is stored here, so hiding is honoured for everyone who asks about him.
+async function setLastSeen(req, env) {
+  let body;
+  try {
+    body = await req.json();
+  } catch (e) {
+    return json({ error: 'bad json' }, 400);
+  }
+  const token = typeof body.token === 'string' ? body.token : '';
+  const claims = await verifyIdToken(token, env);
+  if (!claims) return json({ error: 'bad token' }, 401);
+  const hide = body.hide === true;
+  let bind = null;
+  try {
+    bind = await env.PROFILES.get('g:' + claims.sub, { type: 'json' });
+  } catch (e) {
+    return json({ error: 'storage unavailable' }, 503);
+  }
+  const rec = { ...(bind || {}), hide, at: Date.now() };
+  try {
+    await env.PROFILES.put('g:' + claims.sub, JSON.stringify(rec));
+  } catch (e) {
+    return json({ error: 'storage unavailable' }, 503);
+  }
+  return json({ ok: true, hide });
 }
 
 /// POST /api/account/gender {token, gender}
@@ -966,7 +1038,8 @@ async function bindGender(req, env) {
 
 /// The card the chat shows for one person. The gender itself is never sent: the
 /// caller already knows it is their own.
-function personCard(id, rec) {
+function personCard(id, rec, presence) {
+  const pr = presence || { hidden: false, online: false, lastSeen: 0 };
   return {
     id,
     name: rec.name || '',
@@ -976,7 +1049,23 @@ function personCard(id, rec) {
     age: rec.age || 0,
     photo: !!rec.photo,
     updated: rec.updated || 0,
+    hidden: pr.hidden,
+    online: pr.online,
+    lastSeen: pr.lastSeen,
   };
+}
+
+/// The presence of the person behind a record, read from the binding that
+/// carries their verified account.
+async function presenceFor(env, rec) {
+  if (!rec || !rec.sub) return { hidden: false, online: false, lastSeen: 0 };
+  let bind = null;
+  try {
+    bind = await env.PROFILES.get('g:' + rec.sub, { type: 'json' });
+  } catch (e) {
+    return { hidden: false, online: false, lastSeen: 0 };
+  }
+  return presenceOf(bind);
 }
 
 /// GET /api/chat/people — everyone registered in the chat, own gender only.
@@ -1008,7 +1097,7 @@ async function chatPeople(req, env) {
     // never put in the answer.
     if (rec.gender !== me.gender) continue;
     if (rec.sub && rec.sub === me.sub) continue;
-    people.push(personCard(id, rec));
+    people.push(personCard(id, rec, await presenceFor(env, rec)));
   }
   people.sort((a, b) => (b.updated || 0) - (a.updated || 0));
   return json({ gender: me.gender, count: people.length, people });
@@ -1027,5 +1116,5 @@ async function chatPerson(req, env, id) {
     return json({ error: 'storage unavailable' }, 503);
   }
   if (!rec || !rec.name || rec.gender !== me.gender) return json({ error: 'not found' }, 404);
-  return json(personCard(id, rec));
+  return json(personCard(id, rec, await presenceFor(env, rec)));
 }
