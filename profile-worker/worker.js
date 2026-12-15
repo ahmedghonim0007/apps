@@ -316,6 +316,11 @@ async function newRoom(req, env) {
 
 // One object per room. Sockets are accepted by the object so an idle room costs
 // nothing while it waits: it is woken by a message, not held open by polling.
+/// Whether both players get the same ten questions. The room owns the question
+/// each player is on either way; flipping this is the only line that changes
+/// when he decides they should each have their own.
+const SAME_QUESTIONS = true;
+
 /// How long a waiting room keeps its seat. The app shows this same five
 /// minutes counting down on the room screen; the two are read from here.
 const ROOM_WAIT_MS = 5 * 60 * 1000;
@@ -355,6 +360,10 @@ export class DuelRoom {
         code: body.code,
         cat: body.cat,
         qs: body.qs,
+        qsGuest: SAME_QUESTIONS ? body.qs : (body.qsGuest || body.qs),
+        cur: { host: -1, guest: -1 },
+        due: { host: 0, guest: 0 },
+        finish: {},
         host: { ...body.host, score: 0, done: 0 },
         guest: null,
         state: 'waiting',
@@ -374,6 +383,8 @@ export class DuelRoom {
         cat: room.cat,
         state: room.state,
         startAt: room.startAt,
+        now: Date.now(),
+        cur: room.cur || { host: -1, guest: -1 },
         expiresAt: room.expiresAt || 0,
         host: room.host && { name: room.host.name, photo: room.host.photo, score: room.host.score },
         guest: room.guest && { name: room.guest.name, photo: room.guest.photo, score: room.guest.score },
@@ -403,8 +414,12 @@ export class DuelRoom {
         // phones, off this one number.
         room.state = 'playing';
         room.startAt = Date.now() + 3000;
+        room.cur = { host: -1, guest: -1 };
+        room.due = { host: room.startAt, guest: room.startAt };
+        room.finish = {};
         await this.save();
-        await this.state.storage.setAlarm(room.startAt + room.qs.length * 10000 + 1500);
+        // The room opens each player's first question itself, on its own clock.
+        await this.state.storage.setAlarm(room.startAt);
       }
       if (role === 'host') await this.save();
 
@@ -451,21 +466,31 @@ export class DuelRoom {
       return;
     }
     if (m.t !== 'ans' || room.state !== 'playing') return;
-    const i = Number(m.i);
-    const c = Number(m.c);
-    const q = room.qs[i];
-    if (!q) return;
     const att = ws.deserializeAttachment() || {};
     const who = att.role === 'guest' ? 'guest' : 'host';
+    if (room.finish[who]) return;
+    const i = Number(m.i);
+    const c = Number(m.c);
+    // Only the question the room says this player is on counts. Anything else
+    // is refused, and the player is told so the screen can say the time went.
+    if (i !== (room.cur[who] ?? -1)) {
+      try {
+        ws.send(JSON.stringify({ t: 'late', i, cur: room.cur[who] ?? -1 }));
+      } catch (e) {}
+      return;
+    }
     const seat = room[who];
-    if (!seat) return;
-    // One answer per question per player. A message that arrives twice (a
-    // retry, or a phone that reconnects) must not pay twice.
+    const list = this.listFor(room, who);
+    const q = list[i];
+    if (!seat || !q) return;
     seat.seen = seat.seen || {};
-    if (seat.seen[i]) return;
-    seat.seen[i] = 1;
-    seat.done = (seat.done || 0) + 1;
-    if (c === q.right) seat.score = (seat.score || 0) + 30;
+    // One answer per question per player: a retry or a reconnect must not pay
+    // twice.
+    if (!seat.seen[i]) {
+      seat.seen[i] = 1;
+      seat.done = (seat.done || 0) + 1;
+      if (c === q.right) seat.score = (seat.score || 0) + 30;
+    }
     await this.save();
     this.broadcast({
       t: 'score',
@@ -475,6 +500,93 @@ export class DuelRoom {
       i,
       ok: c === q.right,
     });
+    // Answering is what opens the next question for this player.
+    await this.openNext(room, who, Date.now());
+    await this.save();
+    await this.arm(room);
+  }
+
+  listFor(room, who) {
+    return who === 'guest' && room.qsGuest ? room.qsGuest : room.qs;
+  }
+
+  sendTo(who, msg) {
+    const s = JSON.stringify(msg);
+    for (const ws of this.state.getWebSockets()) {
+      const att = ws.deserializeAttachment() || {};
+      const role = att.role === 'guest' ? 'guest' : 'host';
+      if (role !== who) continue;
+      try {
+        ws.send(s);
+      } catch (e) {}
+    }
+  }
+
+  /// Opens this player's next question and starts his ten seconds. When he has
+  /// had them all, his finishing time is recorded, which is what settles a tie.
+  async openNext(room, who, at) {
+    const list = this.listFor(room, who);
+    const next = (room.cur[who] ?? -1) + 1;
+    if (next >= list.length) {
+      room.finish[who] = at;
+      this.sendTo(who, { t: 'done', who, at });
+      return;
+    }
+    room.cur[who] = next;
+    room.due[who] = at + 10000;
+    this.sendTo(who, {
+      t: 'q',
+      i: next,
+      at,
+      left: 10000,
+      total: list.length,
+      now: Date.now(),
+    });
+  }
+
+  /// One alarm at a time, always for the nearest thing that is due: a player's
+  /// ten seconds running out, or the end of the round.
+  async arm(room) {
+    if (room.state !== 'playing') return;
+    // Nobody waits for anybody: the first player to finish his ten ends it.
+    if (room.finish.host || room.finish.guest) {
+      await this.finishRound(room);
+      return;
+    }
+    let soonest = 0;
+    for (const who of ['host', 'guest']) {
+      if (room.finish[who]) continue;
+      const d = room.due[who] || 0;
+      if (d && (!soonest || d < soonest)) soonest = d;
+    }
+    await this.state.storage.setAlarm(soonest || Date.now() + 1000);
+  }
+
+  async finishRound(room) {
+    room.state = 'done';
+    const hs = room.host.score || 0;
+    const gs = room.guest ? room.guest.score || 0 : 0;
+    const hf = room.finish.host || 0;
+    const gf = room.finish.guest || 0;
+    // Most points wins; level on points, whoever got through his ten wins, and
+    // if both got through, the faster one.
+    const doneH = !!room.finish.host;
+    const doneG = !!room.finish.guest;
+    let winner = 'draw';
+    if (hs !== gs) winner = hs > gs ? 'host' : 'guest';
+    else if (doneH && !doneG) winner = 'host';
+    else if (doneG && !doneH) winner = 'guest';
+    else if (hf && gf && hf !== gf) winner = hf < gf ? 'host' : 'guest';
+    await this.save();
+    this.broadcast({
+      t: 'end',
+      winner,
+      host: { name: room.host.name, photo: room.host.photo, score: hs, at: hf, right: Math.round(hs / 30) },
+      guest: room.guest
+        ? { name: room.guest.name, photo: room.guest.photo, score: gs, at: gf, right: Math.round(gs / 30) }
+        : null,
+    });
+    await this.state.storage.setAlarm(Date.now() + 60 * 1000);
   }
 
   async webSocketClose(ws) {
@@ -495,14 +607,18 @@ export class DuelRoom {
       return;
     }
     if (room.state === 'playing') {
-      room.state = 'done';
+      const now = Date.now();
+      for (const who of ['host', 'guest']) {
+        if (room.finish[who]) continue;
+        let guard = 0;
+        // If the object was asleep, several windows may have gone by: skip
+        // straight to the one that should be up now.
+        while (!room.finish[who] && (room.due[who] || 0) <= now && guard++ < 20) {
+          await this.openNext(room, who, room.due[who] || now);
+        }
+      }
       await this.save();
-      this.broadcast({
-        t: 'end',
-        host: { name: room.host.name, photo: room.host.photo, score: room.host.score || 0 },
-        guest: room.guest ? { name: room.guest.name, photo: room.guest.photo, score: room.guest.score || 0 } : null,
-      });
-      await this.state.storage.setAlarm(Date.now() + 60 * 1000);
+      await this.arm(room);
       return;
     }
     this.room = null;
