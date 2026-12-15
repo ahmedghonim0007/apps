@@ -622,6 +622,12 @@ export class DuelRoom {
       const now = Date.now();
       // Ten seconds run out on a question: the duel stops there. It does not
       // move on to the next one, for either player.
+      // The alarm that lands on the start time opens the first question; any
+      // later one means a player's ten seconds have run out.
+      for (const who of ['host', 'guest']) {
+        if (room.finish[who]) continue;
+        if ((room.cur[who] ?? -1) < 0) await this.openNext(room, who, now);
+      }
       const out = [];
       for (const who of ['host', 'guest']) {
         if (room.finish[who]) continue;
