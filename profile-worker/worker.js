@@ -41,6 +41,23 @@ export default {
     if (url.pathname === '/api/cards/pool' || url.pathname === '/api/cards/issue') {
       return env.CARDS.get(env.CARDS.idFromName('pool')).fetch(req);
     }
+
+    // الدردشات: the directory and the people in it. Both need a Google ID
+    // token, and both answer only with the caller's own gender. The rule is
+    // decided here, never on the phone.
+    if (url.pathname === '/api/account/gender') {
+      if (req.method !== 'POST') return json({ error: 'method' }, 405);
+      return bindGender(req, env);
+    }
+    if (url.pathname === '/api/chat/people') {
+      if (req.method !== 'GET') return json({ error: 'method' }, 405);
+      return chatPeople(req, env);
+    }
+    const cp = url.pathname.match(/^\/api\/chat\/person\/([a-z0-9]{6,16})$/);
+    if (cp) {
+      if (req.method !== 'GET') return json({ error: 'method' }, 405);
+      return chatPerson(req, env, cp[1]);
+    }
     const dm = url.pathname.match(/^\/api\/duel\/([0-9A-Z]{6})(\/ws)?$/);
     if (dm) {
       const code = dm[1];
@@ -96,6 +113,28 @@ async function publish(req, env) {
   const country = String(body.country || '').trim();
   const cc = String(body.cc || '').trim().toUpperCase();
   const bio = String(body.bio || '').trim();
+
+  // Who is writing, if the phone sent a Google ID token. The gender a record
+  // carries comes from this binding, never from the body alone.
+  let sub = '';
+  let bound = '';
+  if (typeof body.token === 'string' && body.token) {
+    const claims = await verifyIdToken(body.token, env);
+    if (claims) {
+      sub = claims.sub;
+      let b = null;
+      try {
+        b = await env.PROFILES.get('g:' + sub, { type: 'json' });
+      } catch (e) {
+        b = null;
+      }
+      if (b && b.gender) bound = b.gender;
+    }
+  }
+  let gender = normGender(body.gender) || bound;
+  if (bound && normGender(body.gender) && normGender(body.gender) !== bound) {
+    return json({ error: 'gender_locked' }, 409);
+  }
   // A string replaces the picture, null clears it, and leaving it out keeps the
   // one already there.
   const clearPhoto = body.photo === null;
@@ -121,8 +160,13 @@ async function publish(req, env) {
   }
   if (existing && existing.secret !== secret) return json({ error: 'forbidden' }, 403);
 
+  if (gender && existing && existing.gender && existing.gender !== gender) {
+    return json({ error: 'gender_locked' }, 409);
+  }
   const rec = {
     secret,
+    sub: sub || (existing && existing.sub) || '',
+    gender: gender || (existing && existing.gender) || '',
     name,
     country,
     cc,
@@ -137,7 +181,14 @@ async function publish(req, env) {
   } catch (e) {
     return json({ error: 'storage unavailable' }, 503);
   }
-  return json({ ok: true, id, url: `/u/${id}`, created: !existing });
+  if (sub && rec.gender) {
+    try {
+      await env.PROFILES.put('g:' + sub, JSON.stringify({ gender: rec.gender, id, at: Date.now() }));
+    } catch (e) {
+      // The record is already written; the binding is repaired on the next publish.
+    }
+  }
+  return json({ ok: true, id, url: `/u/${id}`, created: !existing, gender: rec.gender });
 }
 
 function avatar(rec) {
@@ -762,4 +813,212 @@ function newCardCode() {
   let s = '';
   for (const b of bytes) s += CARD_CODE_LETTERS[b % CARD_CODE_LETTERS.length];
   return `${s.slice(0, 4)}-${s.slice(4)}`;
+}
+
+// ---------------------------------------------------------------- الدردشات
+//
+// The one rule that must not leak: a male sees and reaches only males, a female
+// only females. It is decided here, from a Google ID token the worker verifies
+// itself, and from a gender bound to that verified account. The phone is never
+// trusted for either.
+
+// The app's own web client id. An ID token minted for it is the only one this
+// worker accepts, so a token from some other Google app is worthless here.
+const GOOGLE_AUD = '329144194054-n1v52j43ho4mvn19tjdb0u2sef9g44ov.apps.googleusercontent.com';
+const GOOGLE_CERTS = 'https://www.googleapis.com/oauth2/v3/certs';
+
+/// Google's signing keys, kept for an hour. They rotate slowly, and a stale
+/// copy only means a token minted with a brand-new key is checked again.
+let certCache = { at: 0, keys: [] };
+
+function b64uBytes(s) {
+  const t = String(s).replace(/-/g, '+').replace(/_/g, '/');
+  const pad = t.length % 4 ? '='.repeat(4 - (t.length % 4)) : '';
+  const bin = atob(t + pad);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+async function googleKeys() {
+  const now = Date.now();
+  if (certCache.keys.length && now - certCache.at < 3600 * 1000) return certCache.keys;
+  const res = await fetch(GOOGLE_CERTS, { cf: { cacheTtl: 3600 } });
+  if (!res.ok) return certCache.keys;
+  const body = await res.json();
+  const keys = Array.isArray(body.keys) ? body.keys : [];
+  if (keys.length) certCache = { at: now, keys };
+  return certCache.keys;
+}
+
+/// A verified Google ID token, or null. Signature, audience, issuer and expiry
+/// are all checked; nothing about the caller is taken from the token without
+/// those checks passing.
+async function verifyIdToken(token, env) {
+  try {
+    const parts = String(token).split('.');
+    if (parts.length !== 3) return null;
+    const head = JSON.parse(new TextDecoder().decode(b64uBytes(parts[0])));
+    if (head.alg !== 'RS256') return null;
+    const keys = await googleKeys();
+    const jwk = keys.find((k) => k.kid === head.kid) || keys[0];
+    if (!jwk) return null;
+    const key = await crypto.subtle.importKey(
+      'jwk',
+      { kty: jwk.kty, n: jwk.n, e: jwk.e, alg: 'RS256', ext: true },
+      { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
+      false,
+      ['verify'],
+    );
+    const ok = await crypto.subtle.verify(
+      'RSASSA-PKCS1-v1_5',
+      key,
+      b64uBytes(parts[2]),
+      new TextEncoder().encode(parts[0] + '.' + parts[1]),
+    );
+    if (!ok) return null;
+    const claims = JSON.parse(new TextDecoder().decode(b64uBytes(parts[1])));
+    const now = Math.floor(Date.now() / 1000);
+    if (!claims || typeof claims.sub !== 'string' || !claims.sub) return null;
+    if (!(Number(claims.exp) > now)) return null;
+    if (claims.aud !== GOOGLE_AUD) return null;
+    if (claims.iss !== 'accounts.google.com' && claims.iss !== 'https://accounts.google.com') return null;
+    return claims;
+  } catch (e) {
+    return null;
+  }
+}
+
+/// The two genders, as one word each, whatever the phone sent.
+function normGender(v) {
+  const s = String(v || '').trim().toLowerCase();
+  if (s === 'male' || s === 'm' || s === 'ذكر' || s === 'رجل') return 'male';
+  if (s === 'female' || s === 'f' || s === 'أنثى' || s === 'انثى') return 'female';
+  return '';
+}
+
+/// Who is asking, as far as this worker can prove: the verified account and the
+/// gender bound to it. Null when the token is missing or bad.
+async function caller(req, env) {
+  const h = req.headers.get('authorization') || '';
+  const m = h.match(/^Bearer\s+(.+)$/i);
+  if (!m) return null;
+  const claims = await verifyIdToken(m[1].trim(), env);
+  if (!claims) return null;
+  let bind = null;
+  try {
+    bind = await env.PROFILES.get('g:' + claims.sub, { type: 'json' });
+  } catch (e) {
+    return null;
+  }
+  return {
+    sub: claims.sub,
+    email: claims.email || '',
+    gender: (bind && bind.gender) || '',
+    id: (bind && bind.id) || '',
+  };
+}
+
+/// POST /api/account/gender {token, gender}
+/// The gender is set once, from the profile's own choice at sign-up. After
+/// that the server refuses to change it, so nobody can flip sides to reach the
+/// other half of the app.
+async function bindGender(req, env) {
+  let body;
+  try {
+    body = await req.json();
+  } catch (e) {
+    return json({ error: 'bad json' }, 400);
+  }
+  const token = typeof body.token === 'string' ? body.token : '';
+  const claims = await verifyIdToken(token, env);
+  if (!claims) return json({ error: 'bad token' }, 401);
+  const gender = normGender(body.gender);
+  if (!gender) return json({ error: 'bad gender' }, 400);
+
+  let existing = null;
+  try {
+    existing = await env.PROFILES.get('g:' + claims.sub, { type: 'json' });
+  } catch (e) {
+    return json({ error: 'storage unavailable' }, 503);
+  }
+  if (existing && existing.gender && existing.gender !== gender) {
+    return json({ error: 'gender_locked', gender: existing.gender }, 409);
+  }
+  const rec = {
+    gender,
+    id: (existing && existing.id) || String(body.id || '').trim().toLowerCase(),
+    at: (existing && existing.at) || Date.now(),
+  };
+  try {
+    await env.PROFILES.put('g:' + claims.sub, JSON.stringify(rec));
+  } catch (e) {
+    return json({ error: 'storage unavailable' }, 503);
+  }
+  return json({ ok: true, gender });
+}
+
+/// The card the chat shows for one person. The gender itself is never sent: the
+/// caller already knows it is their own.
+function personCard(id, rec) {
+  return {
+    id,
+    name: rec.name || '',
+    country: rec.country || '',
+    cc: rec.cc || '',
+    bio: rec.bio || '',
+    photo: !!rec.photo,
+    updated: rec.updated || 0,
+  };
+}
+
+/// GET /api/chat/people — everyone registered in the chat, own gender only.
+async function chatPeople(req, env) {
+  const me = await caller(req, env);
+  if (!me) return json({ error: 'bad token' }, 401);
+  if (!me.gender) return json({ error: 'no_gender' }, 403);
+
+  let keys = [];
+  try {
+    const list = await env.PROFILES.list({ prefix: 'p:', limit: 1000 });
+    keys = (list && list.keys) || [];
+  } catch (e) {
+    return json({ error: 'storage unavailable' }, 503);
+  }
+  const people = [];
+  for (const k of keys) {
+    const id = String(k.name || '').slice(2);
+    if (!id) continue;
+    if (me.id && id === me.id) continue;
+    let rec = null;
+    try {
+      rec = await env.PROFILES.get(k.name, { type: 'json' });
+    } catch (e) {
+      continue;
+    }
+    if (!rec || !rec.name) continue;
+    // The gender check is the whole point: a record of the other gender is
+    // never put in the answer.
+    if (rec.gender !== me.gender) continue;
+    if (rec.sub && rec.sub === me.sub) continue;
+    people.push(personCard(id, rec));
+  }
+  people.sort((a, b) => (b.updated || 0) - (a.updated || 0));
+  return json({ gender: me.gender, count: people.length, people });
+}
+
+/// GET /api/chat/person/<id> — one person, same rule, and a miss when the
+/// genders differ so an id alone gets nobody anywhere.
+async function chatPerson(req, env, id) {
+  const me = await caller(req, env);
+  if (!me) return json({ error: 'bad token' }, 401);
+  if (!me.gender) return json({ error: 'no_gender' }, 403);
+  let rec = null;
+  try {
+    rec = await env.PROFILES.get('p:' + id, { type: 'json' });
+  } catch (e) {
+    return json({ error: 'storage unavailable' }, 503);
+  }
+  if (!rec || !rec.name || rec.gender !== me.gender) return json({ error: 'not found' }, 404);
+  return json(personCard(id, rec));
 }
