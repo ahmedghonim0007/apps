@@ -31,6 +31,21 @@ export default {
       return publish(req, env);
     }
 
+    // The duel rooms. A room is a Durable Object keyed by its code: it holds
+    // the questions, who is seated and both scores, and it is the clock.
+    if (url.pathname === '/api/duel/new') {
+      if (req.method !== 'POST') return json({ error: 'method' }, 405);
+      return newRoom(req, env);
+    }
+    const dm = url.pathname.match(/^\/api\/duel\/([0-9A-Z]{6})(\/ws)?$/);
+    if (dm) {
+      const code = dm[1];
+      const stub = env.ROOMS.get(env.ROOMS.idFromName(code));
+      if (dm[2]) return stub.fetch(req);
+      if (req.method !== 'GET') return json({ error: 'method' }, 405);
+      return stub.fetch(new Request('https://room/state', { method: 'GET' }));
+    }
+
     const m = url.pathname.match(/^\/(u|p|a)\/([a-z0-9]{6,16})$/);
     if (!m) return notFound();
     const kind = m[1];
@@ -255,4 +270,223 @@ ${hasPhoto ? `<meta property="og:image" content="${esc(img)}">\n<meta name="twit
   </main>
 </body>
 </html>`;
+}
+
+
+// ── the duel ────────────────────────────────────────────────────────────────
+
+const KINDS = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+const MAX_QUESTIONS = 20;
+
+function newCode() {
+  const b = new Uint8Array(6);
+  crypto.getRandomValues(b);
+  return Array.from(b, (n) => KINDS[n % KINDS.length]).join('');
+}
+
+async function newRoom(req, env) {
+  let body;
+  try {
+    body = await req.json();
+  } catch (e) {
+    return json({ error: 'json' }, 400);
+  }
+  const qs = Array.isArray(body.qs) ? body.qs.slice(0, MAX_QUESTIONS) : [];
+  if (!qs.length) return json({ error: 'no questions' }, 400);
+  for (const q of qs) {
+    if (!q || typeof q.q !== 'string' || !Array.isArray(q.answers) || typeof q.right !== 'number') {
+      return json({ error: 'bad question' }, 400);
+    }
+  }
+  const code = newCode();
+  const stub = env.ROOMS.get(env.ROOMS.idFromName(code));
+  const made = await stub.fetch(new Request('https://room/new', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      code,
+      cat: String(body.cat || ''),
+      qs,
+      host: { name: String(body.name || '').slice(0, 40), photo: String(body.photo || '').slice(0, 400) },
+    }),
+  }));
+  if (!made.ok) return made;
+  return json({ code });
+}
+
+// One object per room. Sockets are accepted by the object so an idle room costs
+// nothing while it waits: it is woken by a message, not held open by polling.
+export class DuelRoom {
+  constructor(state, env) {
+    this.state = state;
+    this.env = env;
+    this.seats = { host: null, guest: null };
+  }
+
+  async load() {
+    if (!this.room) this.room = (await this.state.storage.get('room')) || null;
+    return this.room;
+  }
+
+  async save() {
+    await this.state.storage.put('room', this.room);
+  }
+
+  json(obj, status = 200) {
+    return new Response(JSON.stringify(obj), {
+      status,
+      headers: { 'content-type': 'application/json; charset=utf-8', 'access-control-allow-origin': '*' },
+    });
+  }
+
+  async fetch(req) {
+    const url = new URL(req.url);
+    const room = await this.load();
+
+    if (url.pathname === '/new') {
+      const body = await req.json();
+      this.room = {
+        code: body.code,
+        cat: body.cat,
+        qs: body.qs,
+        host: { ...body.host, score: 0, done: 0 },
+        guest: null,
+        state: 'waiting',
+        createdAt: Date.now(),
+        startAt: 0,
+      };
+      await this.save();
+      await this.state.storage.setAlarm(Date.now() + 10 * 60 * 1000);
+      return this.json({ code: this.room.code });
+    }
+
+    if (url.pathname === '/state') {
+      if (!room) return this.json({ error: 'gone' }, 404);
+      return this.json({
+        code: room.code,
+        cat: room.cat,
+        state: room.state,
+        startAt: room.startAt,
+        host: room.host && { name: room.host.name, photo: room.host.photo, score: room.host.score },
+        guest: room.guest && { name: room.guest.name, photo: room.guest.photo, score: room.guest.score },
+      });
+    }
+
+    if (url.pathname === '/ws') {
+      if (!room) return new Response('gone', { status: 404 });
+      const role = url.searchParams.get('role') === 'guest' ? 'guest' : 'host';
+      const name = (url.searchParams.get('name') || '').slice(0, 40);
+      const photo = (url.searchParams.get('photo') || '').slice(0, 400);
+
+      if (room.state === 'done') return new Response('done', { status: 409 });
+
+      const pair = new WebSocketPair();
+      const [client, server] = Object.values(pair);
+      this.state.acceptWebSocket(server);
+      // Kept on the socket itself so it survives hibernation.
+      server.serializeAttachment({ role });
+
+      if (role === 'host') {
+        room.host.name = room.host.name || name;
+        room.host.photo = room.host.photo || photo;
+      } else {
+        room.guest = { name, photo, score: 0, done: 0 };
+        // Both are in: the round starts three seconds from now, on both
+        // phones, off this one number.
+        room.state = 'playing';
+        room.startAt = Date.now() + 3000;
+        await this.save();
+        await this.state.storage.setAlarm(room.startAt + room.qs.length * 10000 + 1500);
+      }
+      if (role === 'host') await this.save();
+
+      server.send(JSON.stringify({
+        t: 'hello',
+        role,
+        code: room.code,
+        cat: room.cat,
+        state: room.state,
+        startAt: room.startAt,
+        qs: room.qs,
+        host: { name: room.host.name, photo: room.host.photo },
+        guest: room.guest ? { name: room.guest.name, photo: room.guest.photo } : null,
+      }));
+      if (room.state === 'playing') this.broadcast({ t: 'start', at: room.startAt });
+      return new Response(null, { status: 101, webSocket: client });
+    }
+
+    return new Response('not found', { status: 404 });
+  }
+
+  broadcast(msg) {
+    const s = JSON.stringify(msg);
+    for (const ws of this.state.getWebSockets()) {
+      try {
+        ws.send(s);
+      } catch (e) {}
+    }
+  }
+
+  async webSocketMessage(ws, raw) {
+    const room = await this.load();
+    if (!room) return;
+    let m;
+    try {
+      m = JSON.parse(raw);
+    } catch (e) {
+      return;
+    }
+    if (m.t !== 'ans' || room.state !== 'playing') return;
+    const i = Number(m.i);
+    const c = Number(m.c);
+    const q = room.qs[i];
+    if (!q) return;
+    const att = ws.deserializeAttachment() || {};
+    const who = att.role === 'guest' ? 'guest' : 'host';
+    const seat = room[who];
+    if (!seat) return;
+    seat.done = (seat.done || 0) + 1;
+    if (c === q.right) seat.score = (seat.score || 0) + 30;
+    await this.save();
+    this.broadcast({
+      t: 'score',
+      host: room.host.score || 0,
+      guest: room.guest ? room.guest.score || 0 : 0,
+      who,
+      i,
+      ok: c === q.right,
+    });
+  }
+
+  async webSocketClose(ws) {
+    // Nobody waits for anybody: a phone that drops just stops sending answers,
+    // and the clock ends the round for both.
+    try {
+      ws.close();
+    } catch (e) {}
+  }
+
+  async alarm() {
+    const room = await this.load();
+    if (!room) return;
+    if (room.state === 'waiting') {
+      this.broadcast({ t: 'closed' });
+      this.room = null;
+      await this.state.storage.deleteAll();
+      return;
+    }
+    if (room.state === 'playing') {
+      room.state = 'done';
+      await this.save();
+      this.broadcast({
+        t: 'end',
+        host: { name: room.host.name, photo: room.host.photo, score: room.host.score || 0 },
+        guest: room.guest ? { name: room.guest.name, photo: room.guest.photo, score: room.guest.score || 0 } : null,
+      });
+      await this.state.storage.setAlarm(Date.now() + 60 * 1000);
+      return;
+    }
+    this.room = null;
+    await this.state.storage.deleteAll();
+  }
 }

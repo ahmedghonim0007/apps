@@ -8,3 +8,14 @@ workers_dev = true
 [[kv_namespaces]]
 binding = "PROFILES"
 id = "REPLACE_KV_ID"
+
+# The duel rooms. One object per room, keyed by the six-character code; it holds
+# the questions, who is seated, and both scores, and it decides when the round
+# starts and ends. SQLite-backed, which is what the free plan allows.
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "DuelRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["DuelRoom"]
