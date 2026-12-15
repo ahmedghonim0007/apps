@@ -2,9 +2,7 @@
 //
 // The room itself is a Durable Object on the profile worker, but the phone
 // talks to ghonim-dml.pages.dev and nothing else: that is the one host the app
-// already depends on everywhere, and a duel must not add a second one. This
-// passes the request through, including the websocket upgrade, so the socket
-// is still the room's own.
+// already depends on everywhere, and a duel must not add a second one.
 const WORKER = 'https://quran-rooms-profile.ahmedghonim0007.workers.dev';
 
 export async function onRequest(context) {
@@ -12,17 +10,17 @@ export async function onRequest(context) {
   const url = new URL(request.url);
   const target = WORKER + url.pathname + url.search;
 
-  // A websocket upgrade has to keep its headers exactly as they came.
-  const headers = new Headers(request.headers);
-  const init = {
+  if ((request.headers.get('Upgrade') || '').toLowerCase() === 'websocket') {
+    // The upgrade only survives when the original request is handed over
+    // whole; a fresh init would drop it.
+    const res = await fetch(new Request(target, request));
+    return new Response(null, { status: 101, webSocket: res.webSocket });
+  }
+
+  const res = await fetch(target, {
     method: request.method,
-    headers,
+    headers: request.headers,
     body: request.method === 'GET' || request.method === 'HEAD' ? undefined : request.body,
-  };
-  const res = await fetch(target, init);
-  return new Response(res.body, {
-    status: res.status,
-    headers: res.headers,
-    webSocket: res.webSocket,
   });
+  return new Response(res.body, { status: res.status, headers: res.headers });
 }
