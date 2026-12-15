@@ -78,6 +78,19 @@ export default {
       if (req.method !== 'POST') return json({ error: 'method' }, 405);
       return chatSend(req, env);
     }
+    // الأصدقاء: a request, an answer, and the two lists.
+    if (url.pathname === '/api/friends/ask') {
+      if (req.method !== 'POST') return json({ error: 'method' }, 405);
+      return friendAsk(req, env);
+    }
+    if (url.pathname === '/api/friends/answer') {
+      if (req.method !== 'POST') return json({ error: 'method' }, 405);
+      return friendAnswer(req, env);
+    }
+    if (url.pathname === '/api/friends/list') {
+      if (req.method !== 'GET') return json({ error: 'method' }, 405);
+      return friendList(req, env);
+    }
     // المنشورات: the wall, one post at a time, its media, and the reactions.
     if (url.pathname === '/api/posts/new') {
       if (req.method !== 'POST') return json({ error: 'method' }, 405);
@@ -1327,6 +1340,7 @@ function postCard(rec, me, myReaction) {
     media: rec.kind && rec.kind !== 'text' ? '/api/posts/media/' + rec.id : '',
     at: rec.at || 0,
     mine: !!(me && rec.sub && rec.sub === me.sub),
+    mentions: rec.mentions || [],
     reactions: rec.reactions || {},
     myReaction: myReaction || '',
   };
@@ -1351,6 +1365,24 @@ async function postNew(req, env) {
   const text = String(body.text || '').trim();
   const media = typeof body.media === 'string' ? body.media : '';
   const seconds = Math.max(0, Math.min(600, Number(body.seconds) || 0));
+  // Who the post names. Same gender only, and only people who are really here:
+  // a mention of an id that is not there is dropped, not stored.
+  const mentions = [];
+  if (Array.isArray(body.mentions)) {
+    for (const raw of body.mentions.slice(0, 10)) {
+      const id = String(raw || '').trim().toLowerCase();
+      if (!/^[a-z0-9]{6,16}$/.test(id) || id === me.id) continue;
+      if (mentions.some((m) => m.id === id)) continue;
+      let other = null;
+      try {
+        other = await env.PROFILES.get('p:' + id, { type: 'json' });
+      } catch (e) {
+        continue;
+      }
+      if (!other || !other.name || other.gender !== me.gender) continue;
+      mentions.push({ id, name: other.name });
+    }
+  }
 
   if (!text && !media) return json({ error: 'empty' }, 400);
   if (text.length > POST_TEXT_MAX) return json({ error: 'too_long' }, 413);
@@ -1392,6 +1424,7 @@ async function postNew(req, env) {
     kind,
     seconds,
     at,
+    mentions,
     reactions: { like: 0, laugh: 0, sad: 0, angry: 0 },
   };
   try {
@@ -1505,7 +1538,28 @@ async function postReact(req, env) {
 /// GET /api/posts/media/<id> — the picture, video or voice note itself, for the
 /// same gender only, straight out of the store.
 async function postMedia(req, env, id) {
-  const me = await caller(req, env);
+  // The player and the recorder cannot carry a header, so this one endpoint
+  // also takes the same ID token in the query. It is the same check: the token
+  // is verified and the gender bound to it decides.
+  const url = new URL(req.url);
+  const q = url.searchParams.get('t') || '';
+  let me = await caller(req, env);
+  if (!me && q) {
+    const claims = await verifyIdToken(q, env);
+    if (claims) {
+      let bind = null;
+      try {
+        bind = await env.PROFILES.get('g:' + claims.sub, { type: 'json' });
+      } catch (e) {
+        bind = null;
+      }
+      me = {
+        sub: claims.sub,
+        gender: (bind && bind.gender) || '',
+        id: (bind && bind.id) || '',
+      };
+    }
+  }
   if (!me) return json({ error: 'bad token' }, 401);
   if (!me.gender) return json({ error: 'no_gender' }, 403);
   let rec = null;
@@ -1537,4 +1591,164 @@ async function postMedia(req, env, id) {
       ...CORS,
     },
   });
+}
+
+// ── الأصدقاء ────────────────────────────────────────────────────────────────
+//
+// A request is one key, `fr:<who receives>:<who asked>`. Accepting writes the
+// friendship both ways and deletes the request. A refusal deletes the request
+// and nothing else: the one who asked is never told, and never sees a trace.
+
+/// A friendship is one key on each side, so either list finds it with its own
+/// prefix and nobody has to know how the pair was sorted.
+function friendKeys(a, b) {
+  return ['fd:' + a + ':' + b, 'fd:' + b + ':' + a];
+}
+
+/// POST /api/friends/ask {to} — ask, or accept when they already asked you.
+async function friendAsk(req, env) {
+  let body;
+  try {
+    body = await req.json();
+  } catch (e) {
+    return json({ error: 'bad json' }, 400);
+  }
+  const me = await caller(req, env);
+  if (!me) return json({ error: 'bad token' }, 401);
+  if (!me.gender) return json({ error: 'no_gender' }, 403);
+  if (!me.id) return json({ error: 'no_id' }, 403);
+  const to = String(body.to || '').trim().toLowerCase();
+  const rec = await reachable(env, me, to);
+  if (!rec) return json({ error: 'not found' }, 404);
+
+  const key = 'fd:' + me.id + ':' + to;
+  let already = null;
+  try {
+    already = await env.PROFILES.get(key, { type: 'json' });
+  } catch (e) {
+    already = null;
+  }
+  if (already) return json({ ok: true, state: 'friends' });
+
+  // They asked first: this is the answer, and it is a yes.
+  let theirs = null;
+  try {
+    theirs = await env.PROFILES.get('fr:' + me.id + ':' + to, { type: 'json' });
+  } catch (e) {
+    theirs = null;
+  }
+  try {
+    if (theirs) {
+      for (const k of friendKeys(me.id, to)) {
+        await env.PROFILES.put(k, JSON.stringify({ at: Date.now() }));
+      }
+      await env.PROFILES.delete('fr:' + me.id + ':' + to);
+      return json({ ok: true, state: 'friends' });
+    }
+    let mine = null;
+    try {
+      mine = await env.PROFILES.get('p:' + me.id, { type: 'json' });
+    } catch (e) {
+      mine = null;
+    }
+    await env.PROFILES.put(
+      'fr:' + to + ':' + me.id,
+      JSON.stringify({
+        from: me.id,
+        name: (mine && mine.name) || '',
+        cc: (mine && mine.cc) || '',
+        country: (mine && mine.country) || '',
+        age: (mine && mine.age) || 0,
+        at: Date.now(),
+      }),
+    );
+  } catch (e) {
+    return json({ error: 'storage unavailable' }, 503);
+  }
+  return json({ ok: true, state: 'asked' });
+}
+
+/// POST /api/friends/answer {from, accept}
+async function friendAnswer(req, env) {
+  let body;
+  try {
+    body = await req.json();
+  } catch (e) {
+    return json({ error: 'bad json' }, 400);
+  }
+  const me = await caller(req, env);
+  if (!me) return json({ error: 'bad token' }, 401);
+  if (!me.gender) return json({ error: 'no_gender' }, 403);
+  if (!me.id) return json({ error: 'no_id' }, 403);
+  const from = String(body.from || '').trim().toLowerCase();
+  if (!/^[a-z0-9]{6,16}$/.test(from)) return json({ error: 'not found' }, 404);
+  const key = 'fr:' + me.id + ':' + from;
+  let req0 = null;
+  try {
+    req0 = await env.PROFILES.get(key, { type: 'json' });
+  } catch (e) {
+    return json({ error: 'storage unavailable' }, 503);
+  }
+  if (!req0) return json({ error: 'not found' }, 404);
+  try {
+    if (body.accept === true) {
+      for (const k of friendKeys(me.id, from)) {
+        await env.PROFILES.put(k, JSON.stringify({ at: Date.now() }));
+      }
+      await env.PROFILES.delete(key);
+      return json({ ok: true, state: 'friends' });
+    }
+    // A no is only ever told to the person who said it.
+    await env.PROFILES.delete(key);
+    return json({ ok: true, state: 'declined' });
+  } catch (e) {
+    return json({ error: 'storage unavailable' }, 503);
+  }
+}
+
+/// GET /api/friends/list — his friends, and the requests waiting on him.
+async function friendList(req, env) {
+  const me = await caller(req, env);
+  if (!me) return json({ error: 'bad token' }, 401);
+  if (!me.gender) return json({ error: 'no_gender' }, 403);
+  if (!me.id) return json({ error: 'no_id' }, 403);
+
+  const friends = [];
+  const requests = [];
+  try {
+    const list = await env.PROFILES.list({ prefix: 'fd:' + me.id + ':', limit: 1000 });
+    for (const k of (list && list.keys) || []) {
+      const other = String(k.name).slice(('fd:' + me.id + ':').length);
+      if (!other) continue;
+      let rec = null;
+      try {
+        rec = await env.PROFILES.get('p:' + other, { type: 'json' });
+      } catch (e) {
+        continue;
+      }
+      if (!rec || !rec.name || rec.gender !== me.gender) continue;
+      friends.push(personCard(other, rec, await presenceFor(env, rec)));
+    }
+    const list2 = await env.PROFILES.list({ prefix: 'fr:' + me.id + ':', limit: 200 });
+    for (const k of (list2 && list2.keys) || []) {
+      let r = null;
+      try {
+        r = await env.PROFILES.get(k.name, { type: 'json' });
+      } catch (e) {
+        continue;
+      }
+      if (!r || !r.from) continue;
+      let rec = null;
+      try {
+        rec = await env.PROFILES.get('p:' + r.from, { type: 'json' });
+      } catch (e) {
+        continue;
+      }
+      if (!rec || !rec.name || rec.gender !== me.gender) continue;
+      requests.push(personCard(r.from, rec, await presenceFor(env, rec)));
+    }
+  } catch (e) {
+    return json({ error: 'storage unavailable' }, 503);
+  }
+  return json({ count: friends.length, friends, requests });
 }
