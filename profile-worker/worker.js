@@ -28,6 +28,66 @@ export default {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
     if (url.pathname === '/health') return new Response('ok');
 
+    // TEMPORARY: what the wall's own steps do in production. Numbers and error
+    // strings only, never a post's words, so it can be read from outside while
+    // the wall is failing. Removed as soon as the cause is known.
+    if (url.pathname === '/api/diag') {
+      const out = { steps: [] };
+      const step = async (name, fn) => {
+        const t0 = Date.now();
+        try {
+          const v = await fn();
+          out.steps.push({ name, ms: Date.now() - t0, ok: true, value: v });
+          return v;
+        } catch (e) {
+          out.steps.push({ name, ms: Date.now() - t0, ok: false, error: String((e && e.message) || e) });
+          return null;
+        }
+      };
+      let keys = [];
+      await step('list', async () => {
+        const l = await env.PROFILES.list({ prefix: 'post:', limit: 1000 });
+        keys = (l && l.keys) || [];
+        return { keys: keys.length, complete: l && l.list_complete, cursor: l && l.cursor ? 'yes' : 'no' };
+      });
+      if (keys.length) {
+        const newest = keys[keys.length - 1].name;
+        out.newest = newest;
+        const rec = await step('get_newest', () => env.PROFILES.get(newest, { type: 'json' }));
+        if (rec) {
+          out.newestFields = Object.keys(rec);
+          out.newestBytes = JSON.stringify(rec).length;
+        }
+        // The wall's own body, with a caller made from the newest record.
+        await step('wall_body', async () => {
+          const page = keys.slice(-WALL_PAGE);
+          const me = { sub: rec ? rec.sub : '', gender: rec ? rec.gender : '', id: rec ? rec.author : '' };
+          const posts = [];
+          for (const k of page) {
+            let one = null;
+            try {
+              one = await env.PROFILES.get(k.name, { type: 'json' });
+            } catch (e) {
+              continue;
+            }
+            if (!one || one.gender !== me.gender) continue;
+            let mine = '';
+            try {
+              mine = (await env.PROFILES.get('pr:' + one.id + ':' + me.sub)) || '';
+            } catch (e) {
+              mine = '';
+            }
+            posts.push(postCard(one, me, mine));
+          }
+          const body = JSON.stringify({ gender: me.gender, count: posts.length, posts });
+          return { count: posts.length, bytes: body.length };
+        });
+      }
+      await step('verify_garbage', () => verifyIdToken('a.b.c', env).then((v) => ({ ok: !!v })));
+      return json(out);
+    }
+
+
     if (url.pathname === '/api/publish') {
       if (req.method !== 'POST') return json({ error: 'method' }, 405);
       return publish(req, env);
