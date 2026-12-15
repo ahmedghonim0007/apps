@@ -316,6 +316,10 @@ async function newRoom(req, env) {
 
 // One object per room. Sockets are accepted by the object so an idle room costs
 // nothing while it waits: it is woken by a message, not held open by polling.
+/// How long a waiting room keeps its seat. The app shows this same five
+/// minutes counting down on the room screen; the two are read from here.
+const ROOM_WAIT_MS = 5 * 60 * 1000;
+
 export class DuelRoom {
   constructor(state, env) {
     this.state = state;
@@ -356,9 +360,10 @@ export class DuelRoom {
         state: 'waiting',
         createdAt: Date.now(),
         startAt: 0,
+        expiresAt: Date.now() + ROOM_WAIT_MS,
       };
       await this.save();
-      await this.state.storage.setAlarm(Date.now() + 10 * 60 * 1000);
+      await this.state.storage.setAlarm(this.room.expiresAt);
       return this.json({ code: this.room.code });
     }
 
@@ -369,6 +374,7 @@ export class DuelRoom {
         cat: room.cat,
         state: room.state,
         startAt: room.startAt,
+        expiresAt: room.expiresAt || 0,
         host: room.host && { name: room.host.name, photo: room.host.photo, score: room.host.score },
         guest: room.guest && { name: room.guest.name, photo: room.guest.photo, score: room.guest.score },
       });
@@ -409,6 +415,7 @@ export class DuelRoom {
         cat: room.cat,
         state: room.state,
         startAt: room.startAt,
+        expiresAt: room.expiresAt || 0,
         qs: room.qs,
         host: { name: room.host.name, photo: room.host.photo },
         guest: room.guest ? { name: room.guest.name, photo: room.guest.photo } : null,
