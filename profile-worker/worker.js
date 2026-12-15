@@ -100,6 +100,14 @@ export default {
       if (req.method !== 'GET') return json({ error: 'method' }, 405);
       return postWall(req, env);
     }
+    if (url.pathname === '/api/posts/comment') {
+      if (req.method !== 'POST') return json({ error: 'method' }, 405);
+      return postComment(req, env);
+    }
+    if (url.pathname === '/api/posts/comments') {
+      if (req.method !== 'GET') return json({ error: 'method' }, 405);
+      return postComments(req, env);
+    }
     if (url.pathname === '/api/posts/react') {
       if (req.method !== 'POST') return json({ error: 'method' }, 405);
       return postReact(req, env);
@@ -1341,6 +1349,7 @@ function postCard(rec, me, myReaction) {
     at: rec.at || 0,
     mine: !!(me && rec.sub && rec.sub === me.sub),
     mentions: rec.mentions || [],
+    commentCount: rec.cm || 0,
     reactions: rec.reactions || {},
     myReaction: myReaction || '',
   };
@@ -1751,4 +1760,111 @@ async function friendList(req, env) {
     return json({ error: 'storage unavailable' }, 503);
   }
   return json({ count: friends.length, friends, requests });
+}
+
+// ── تعليقات المنشور ────────────────────────────────────────────────────────
+//
+// Comments are read when the post is opened, not with the wall: forty posts
+// would otherwise mean forty reads for something nobody asked to see yet.
+
+const COMMENT_MAX = 500;
+
+/// POST /api/posts/comment {post, text}
+async function postComment(req, env) {
+  let body;
+  try {
+    body = await req.json();
+  } catch (e) {
+    return json({ error: 'bad json' }, 400);
+  }
+  const me = await caller(req, env);
+  if (!me) return json({ error: 'bad token' }, 401);
+  if (!me.gender) return json({ error: 'no_gender' }, 403);
+  if (!me.id) return json({ error: 'no_id' }, 403);
+  const id = String(body.post || '');
+  if (!/^[0-9]{13}-[a-z0-9]{5}$/.test(id)) return json({ error: 'not found' }, 404);
+  const text = String(body.text || '').trim();
+  if (!text) return json({ error: 'empty' }, 400);
+  if (text.length > COMMENT_MAX) return json({ error: 'too_long' }, 413);
+  if (findBlocked(text)) return json({ error: 'blocked', why: 'word' }, 422);
+
+  let rec = null;
+  try {
+    rec = await env.PROFILES.get('post:' + id, { type: 'json' });
+  } catch (e) {
+    return json({ error: 'storage unavailable' }, 503);
+  }
+  if (!rec || rec.gender !== me.gender) return json({ error: 'not found' }, 404);
+
+  let mine = null;
+  try {
+    mine = await env.PROFILES.get('p:' + me.id, { type: 'json' });
+  } catch (e) {
+    mine = null;
+  }
+  const at = Date.now();
+  const cid = postId(at);
+  const comment = {
+    id: cid,
+    sub: me.sub,
+    name: (mine && mine.name) || '',
+    text,
+    at,
+  };
+  try {
+    await env.PROFILES.put('pc:' + id + ':' + cid, JSON.stringify(comment));
+    await env.PROFILES.put(
+      'post:' + id,
+      JSON.stringify({ ...rec, cm: (rec.cm || 0) + 1 }),
+    );
+  } catch (e) {
+    return json({ error: 'storage unavailable' }, 503);
+  }
+  return json({
+    ok: true,
+    comment: { id: cid, name: comment.name, text, at, mine: true },
+    count: (rec.cm || 0) + 1,
+  });
+}
+
+/// GET /api/posts/comments?post=<id> — the comments, oldest first.
+async function postComments(req, env) {
+  const me = await caller(req, env);
+  if (!me) return json({ error: 'bad token' }, 401);
+  if (!me.gender) return json({ error: 'no_gender' }, 403);
+  const url = new URL(req.url);
+  const id = String(url.searchParams.get('post') || '');
+  if (!/^[0-9]{13}-[a-z0-9]{5}$/.test(id)) return json({ error: 'not found' }, 404);
+  let rec = null;
+  try {
+    rec = await env.PROFILES.get('post:' + id, { type: 'json' });
+  } catch (e) {
+    return json({ error: 'storage unavailable' }, 503);
+  }
+  if (!rec || rec.gender !== me.gender) return json({ error: 'not found' }, 404);
+  let keys = [];
+  try {
+    const list = await env.PROFILES.list({ prefix: 'pc:' + id + ':', limit: 500 });
+    keys = (list && list.keys) || [];
+  } catch (e) {
+    return json({ error: 'storage unavailable' }, 503);
+  }
+  const out = [];
+  for (const k of keys.slice(-100)) {
+    let c = null;
+    try {
+      c = await env.PROFILES.get(k.name, { type: 'json' });
+    } catch (e) {
+      continue;
+    }
+    if (!c || !c.text) continue;
+    out.push({
+      id: c.id,
+      name: c.name || '',
+      text: c.text,
+      at: c.at || 0,
+      mine: !!(me.sub && c.sub === me.sub),
+    });
+  }
+  return json({ count: out.length, comments: out });
 }
