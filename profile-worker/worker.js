@@ -66,6 +66,16 @@ export default {
       if (req.method !== 'GET') return json({ error: 'method' }, 405);
       return chatPerson(req, env, cp[1]);
     }
+    // One conversation: the lines, and the write that puts one there. Both go
+    // through the same gender check as the directory.
+    if (url.pathname === '/api/chat/thread') {
+      if (req.method !== 'GET') return json({ error: 'method' }, 405);
+      return chatThread(req, env);
+    }
+    if (url.pathname === '/api/chat/send') {
+      if (req.method !== 'POST') return json({ error: 'method' }, 405);
+      return chatSend(req, env);
+    }
     const dm = url.pathname.match(/^\/api\/duel\/([0-9A-Z]{6})(\/ws)?$/);
     if (dm) {
       const code = dm[1];
@@ -966,7 +976,7 @@ function presenceOf(bind) {
 async function accountMe(req, env) {
   const me = await caller(req, env);
   if (!me) return json({ error: 'bad token' }, 401);
-  return json({ gender: me.gender, hide: me.hide });
+  return json({ gender: me.gender, hide: me.hide, id: me.id });
 }
 
 /// POST /api/account/lastseen {token, hide} — the switch in his own settings.
@@ -1117,4 +1127,143 @@ async function chatPerson(req, env, id) {
   }
   if (!rec || !rec.name || rec.gender !== me.gender) return json({ error: 'not found' }, 404);
   return json(personCard(id, rec, await presenceFor(env, rec)));
+}
+
+// ── the conversation between two people ────────────────────────────────────
+//
+// A conversation has one key whatever side asks: the two ids sorted, so both
+// phones write to and read from the same place. Each line sits under its own
+// key, oldest first by its own timestamp, so a thread is a prefix list.
+
+const MAX_TEXT = 1000;      // characters in one line
+const THREAD_PAGE = 200;    // the newest lines a thread opens with
+const SEND_WINDOW_MS = 60000;
+const SEND_PER_WINDOW = 30; // lines one account can write in a minute
+
+function talkPrefix(a, b) {
+  const pair = [a, b].sort();
+  return 't:' + pair[0] + '~' + pair[1] + '/';
+}
+
+function newLineId(at) {
+  const b = new Uint8Array(5);
+  crypto.getRandomValues(b);
+  let s = '';
+  for (const x of b) s += '23456789abcdefghjkmnpqrstuvwxyz'[x % 31];
+  return String(at).padStart(13, '0') + '-' + s;
+}
+
+/// The other person, if this caller is allowed to reach them at all. Null means
+/// no: not registered, the other gender, or asking about himself.
+async function reachable(env, me, to) {
+  if (!/^[a-z0-9]{6,16}$/.test(to)) return null;
+  if (!me.id || to === me.id) return null;
+  let rec = null;
+  try {
+    rec = await env.PROFILES.get('p:' + to, { type: 'json' });
+  } catch (e) {
+    return null;
+  }
+  if (!rec || !rec.name || rec.gender !== me.gender) return null;
+  return rec;
+}
+
+/// GET /api/chat/thread?with=<id>[&since=<ms>] — the lines, oldest first.
+/// `since` returns only what arrived after that stamp, which is how the open
+/// screen asks for new lines without re-reading the conversation.
+async function chatThread(req, env) {
+  const me = await caller(req, env);
+  if (!me) return json({ error: 'bad token' }, 401);
+  if (!me.gender) return json({ error: 'no_gender' }, 403);
+  if (!me.id) return json({ error: 'no_id' }, 403);
+  const url = new URL(req.url);
+  const to = String(url.searchParams.get('with') || '').trim().toLowerCase();
+  const rec = await reachable(env, me, to);
+  if (!rec) return json({ error: 'not found' }, 404);
+
+  const since = Math.max(0, Number(url.searchParams.get('since')) || 0);
+  let keys = [];
+  try {
+    const list = await env.PROFILES.list({ prefix: talkPrefix(me.id, to), limit: 1000 });
+    keys = (list && list.keys) || [];
+  } catch (e) {
+    return json({ error: 'storage unavailable' }, 503);
+  }
+  // The newest page, so a long conversation opens at its end instead of at its
+  // beginning. The key prefix is the stamp, so the list is already in order.
+  const page = keys.slice(-THREAD_PAGE);
+  const messages = [];
+  for (const k of page) {
+    let m = null;
+    try {
+      m = await env.PROFILES.get(k.name, { type: 'json' });
+    } catch (e) {
+      continue;
+    }
+    if (!m || typeof m.text !== 'string' || typeof m.from !== 'string') continue;
+    const at = Number(m.at) || 0;
+    if (since && at <= since) continue;
+    messages.push({
+      id: String(k.name).slice(String(k.name).lastIndexOf('/') + 1),
+      from: m.from,
+      mine: m.from === me.id,
+      text: m.text,
+      at,
+    });
+  }
+  return json({
+    with: to,
+    gender: me.gender,
+    count: messages.length,
+    messages,
+    peer: personCard(to, rec, await presenceFor(env, rec)),
+  });
+}
+
+/// POST /api/chat/send {to, text} — one line into the conversation. The gender
+/// rule is enforced here, at the write, so a male cannot reach a female profile
+/// by any request even if the phone asked for it.
+async function chatSend(req, env) {
+  let body;
+  try {
+    body = await req.json();
+  } catch (e) {
+    return json({ error: 'bad json' }, 400);
+  }
+  const me = await caller(req, env);
+  if (!me) return json({ error: 'bad token' }, 401);
+  if (!me.gender) return json({ error: 'no_gender' }, 403);
+  if (!me.id) return json({ error: 'no_id' }, 403);
+
+  const to = String(body.to || '').trim().toLowerCase();
+  const rec = await reachable(env, me, to);
+  if (!rec) return json({ error: 'not found' }, 404);
+
+  const text = String(body.text || '').replace(/[ \t]+$/gm, '').replace(/^\s+/, '');
+  if (!text) return json({ error: 'empty' }, 400);
+  if (text.length > MAX_TEXT) return json({ error: 'too_long', max: MAX_TEXT }, 413);
+
+  const now = Date.now();
+  const rlKey = 'rl:' + me.sub;
+  let rl = null;
+  try {
+    rl = await env.PROFILES.get(rlKey, { type: 'json' });
+  } catch (e) {
+    rl = null;
+  }
+  const win = rl && now - (Number(rl.at) || 0) < SEND_WINDOW_MS ? rl : { at: now, n: 0 };
+  if ((Number(win.n) || 0) >= SEND_PER_WINDOW) return json({ error: 'slow_down' }, 429);
+  try {
+    await env.PROFILES.put(rlKey, JSON.stringify({ at: win.at, n: (Number(win.n) || 0) + 1 }));
+  } catch (e) {
+    // The ceiling is a courtesy; a failed counter must not block the message.
+  }
+
+  const id = newLineId(now);
+  try {
+    await env.PROFILES.put(talkPrefix(me.id, to) + id, JSON.stringify({ from: me.id, text, at: now }));
+  } catch (e) {
+    return json({ error: 'storage unavailable' }, 503);
+  }
+  return json({ ok: true, id, at: now, to, text });
 }
