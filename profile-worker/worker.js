@@ -571,7 +571,7 @@ export class DuelRoom {
     await this.state.storage.setAlarm(soonest || Date.now() + 1000);
   }
 
-  async finishRound(room) {
+  async finishRound(room, timedOut = []) {
     room.state = 'done';
     const hs = room.host.score || 0;
     const gs = room.guest ? room.guest.score || 0 : 0;
@@ -583,6 +583,7 @@ export class DuelRoom {
     const doneG = !!room.finish.guest;
     let winner = 'draw';
     if (hs !== gs) winner = hs > gs ? 'host' : 'guest';
+    else if (timedOut.length === 1) winner = timedOut[0] === 'host' ? 'guest' : 'host';
     else if (doneH && !doneG) winner = 'host';
     else if (doneG && !doneH) winner = 'guest';
     else if (hf && gf && hf !== gf) winner = hf < gf ? 'host' : 'guest';
@@ -590,6 +591,8 @@ export class DuelRoom {
     this.broadcast({
       t: 'end',
       winner,
+      why: timedOut.length ? 'timeout' : 'finished',
+      timedOut,
       host: { name: room.host.name, photo: room.host.photo, score: hs, at: hf, right: Math.round(hs / 30) },
       guest: room.guest
         ? { name: room.guest.name, photo: room.guest.photo, score: gs, at: gf, right: Math.round(gs / 30) }
@@ -617,14 +620,16 @@ export class DuelRoom {
     }
     if (room.state === 'playing') {
       const now = Date.now();
+      // Ten seconds run out on a question: the duel stops there. It does not
+      // move on to the next one, for either player.
+      const out = [];
       for (const who of ['host', 'guest']) {
         if (room.finish[who]) continue;
-        let guard = 0;
-        // If the object was asleep, several windows may have gone by: skip
-        // straight to the one that should be up now.
-        while (!room.finish[who] && (room.due[who] || 0) <= now && guard++ < 20) {
-          await this.openNext(room, who, room.due[who] || now);
-        }
+        if ((room.due[who] || 0) <= now) out.push(who);
+      }
+      if (out.length) {
+        await this.finishRound(room, out);
+        return;
       }
       await this.save();
       await this.arm(room);
