@@ -19,3 +19,13 @@ class_name = "DuelRoom"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["DuelRoom"]
+
+# The call-minute pool: one counter for the whole app, shared by every card
+# sold, reset on the first of each month.
+[[durable_objects.bindings]]
+name = "CARDS"
+class_name = "CardPool"
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["CardPool"]

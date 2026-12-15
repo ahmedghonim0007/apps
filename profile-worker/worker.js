@@ -37,6 +37,10 @@ export default {
       if (req.method !== 'POST') return json({ error: 'method' }, 405);
       return newRoom(req, env);
     }
+    // The call-minute pool: one counter for the whole app.
+    if (url.pathname === '/api/cards/pool' || url.pathname === '/api/cards/issue') {
+      return env.CARDS.get(env.CARDS.idFromName('pool')).fetch(req);
+    }
     const dm = url.pathname.match(/^\/api\/duel\/([0-9A-Z]{6})(\/ws)?$/);
     if (dm) {
       const code = dm[1];
@@ -644,4 +648,107 @@ export class DuelRoom {
     this.room = null;
     await this.state.storage.deleteAll();
   }
+}
+
+// ── the call-minute pool ────────────────────────────────────────────────────
+//
+// Every call card sold draws from one pool of minutes: the monthly allowance
+// the call provider gives the app. It is a counter on the server, not a number
+// on a phone, so a hundred phones cannot each sell the same allowance. It
+// resets on the first day of each calendar month, and the reset date the app
+// shows comes from the same clock this counter uses.
+
+/// How many minutes the app may sell in a month. One place, so the allowance
+/// can be set to whatever the provider's plan turns out to be.
+const POOL_MINUTES_PER_MONTH = 300;
+
+/// The month the counter belongs to, in UTC: 2026-12.
+function monthKey(d = new Date()) {
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+/// When the pool next resets: the first instant of the next month, UTC.
+function renewsAt(d = new Date()) {
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1)).toISOString();
+}
+
+export class CardPool {
+  constructor(state, env) {
+    this.state = state;
+    this.env = env;
+  }
+
+  json(obj, status = 200) {
+    return new Response(JSON.stringify(obj), {
+      status,
+      headers: { 'content-type': 'application/json; charset=utf-8', 'access-control-allow-origin': '*' },
+    });
+  }
+
+  /// The counter for this month, made fresh when the month turns over.
+  async load() {
+    const key = monthKey();
+    const rec = await this.state.storage.get('pool');
+    if (rec && rec.month === key) return rec;
+    const fresh = { month: key, total: POOL_MINUTES_PER_MONTH, used: 0 };
+    await this.state.storage.put('pool', fresh);
+    return fresh;
+  }
+
+  async fetch(req) {
+    const url = new URL(req.url);
+    const pool = await this.load();
+    const left = Math.max(0, pool.total - pool.used);
+    const view = {
+      month: pool.month,
+      total: pool.total,
+      used: pool.used,
+      left,
+      renewsAt: renewsAt(),
+    };
+    if (url.pathname.endsWith('/pool')) return this.json(view);
+
+    if (url.pathname.endsWith('/issue')) {
+      if (req.method !== 'POST') return this.json({ error: 'method' }, 405);
+      let body = {};
+      try {
+        body = await req.json();
+      } catch (e) {
+        return this.json({ error: 'json' }, 400);
+      }
+      const minutes = Number(body.minutes);
+      if (!Number.isFinite(minutes) || minutes <= 0) return this.json({ error: 'minutes' }, 400);
+      if (left < minutes) {
+        // Not enough left in the pool: no card, and the app says wait.
+        return this.json({ ...view, error: 'pool', issued: null }, 409);
+      }
+      pool.used += minutes;
+      await this.state.storage.put('pool', pool);
+      const code = newCardCode();
+      // The codes handed out this month, so a code can be checked later.
+      const issued = (await this.state.storage.get('codes')) || {};
+      issued[code] = { minutes, at: Date.now() };
+      await this.state.storage.put('codes', issued);
+      return this.json({
+        month: pool.month,
+        total: pool.total,
+        used: pool.used,
+        left: Math.max(0, pool.total - pool.used),
+        renewsAt: renewsAt(),
+        issued: { code, minutes },
+      });
+    }
+    return this.json({ error: 'not found' }, 404);
+  }
+}
+
+/// A card code: eight letters in two groups. No 0/O/1/I, because it is read off
+/// a screen and typed by hand.
+const CARD_CODE_LETTERS = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+function newCardCode() {
+  const bytes = new Uint8Array(8);
+  crypto.getRandomValues(bytes);
+  let s = '';
+  for (const b of bytes) s += CARD_CODE_LETTERS[b % CARD_CODE_LETTERS.length];
+  return `${s.slice(0, 4)}-${s.slice(4)}`;
 }
