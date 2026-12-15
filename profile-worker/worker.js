@@ -298,6 +298,13 @@ async function newRoom(req, env) {
       return json({ error: 'bad question' }, 400);
     }
   }
+  // The second player's own ten, when the host sends one.
+  const qsGuest = Array.isArray(body.qsGuest) ? body.qsGuest.slice(0, MAX_QUESTIONS) : [];
+  for (const q of qsGuest) {
+    if (!q || typeof q.q !== 'string' || !Array.isArray(q.answers) || typeof q.right !== 'number') {
+      return json({ error: 'bad question' }, 400);
+    }
+  }
   const code = newCode();
   const stub = env.ROOMS.get(env.ROOMS.idFromName(code));
   const made = await stub.fetch(new Request('https://room/new', {
@@ -307,6 +314,7 @@ async function newRoom(req, env) {
       code,
       cat: String(body.cat || ''),
       qs,
+      qsGuest: qsGuest.length ? qsGuest : undefined,
       host: { name: String(body.name || '').slice(0, 40), photo: String(body.photo || '').slice(0, 400) },
     }),
   }));
