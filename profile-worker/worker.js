@@ -1394,6 +1394,8 @@ function postCard(rec, me, myReaction) {
     mine: !!(me && rec.sub && rec.sub === me.sub),
     mentions: rec.mentions || [],
     commentCount: rec.cm || 0,
+    reactors: rec.reactors || [],
+    shares: rec.shares || 0,
     shared: rec.shared || null,
     reactions: rec.reactions || {},
     myReaction: myReaction || '',
@@ -1581,12 +1583,32 @@ async function postReact(req, env) {
       return json({ error: 'storage unavailable' }, 503);
     }
   }
+  // The last three who reacted, kept on the post itself so the wall can say
+  // «تم التفاعل بواسطة …» without a read per post.
+  let reactors = Array.isArray(rec.reactors) ? rec.reactors : [];
+  if (now) {
+    let mineRec = null;
+    try {
+      mineRec = await env.PROFILES.get('p:' + me.id, { type: 'json' });
+    } catch (e) {
+      mineRec = null;
+    }
+    reactors = [
+      { id: me.id, name: (mineRec && mineRec.name) || '' },
+      ...reactors.filter((r) => r && r.id !== me.id),
+    ].slice(0, 3);
+  } else {
+    reactors = reactors.filter((r) => r && r.id !== me.id);
+  }
   try {
-    await env.PROFILES.put('post:' + id, JSON.stringify({ ...rec, reactions: counts }));
+    await env.PROFILES.put(
+      'post:' + id,
+      JSON.stringify({ ...rec, reactions: counts, reactors }),
+    );
   } catch (e) {
     return json({ error: 'storage unavailable' }, 503);
   }
-  return json({ ok: true, myReaction: now, reactions: counts });
+  return json({ ok: true, myReaction: now, reactions: counts, reactors });
 }
 
 /// GET /api/posts/media/<id> — the picture, video or voice note itself, for the
@@ -2006,6 +2028,10 @@ async function postShare(req, env) {
   };
   try {
     await env.PROFILES.put('post:' + nid, JSON.stringify(post));
+    await env.PROFILES.put(
+      'post:' + src.id,
+      JSON.stringify({ ...src, shares: (src.shares || 0) + 1 }),
+    );
   } catch (e) {
     return json({ error: 'storage unavailable' }, 503);
   }
