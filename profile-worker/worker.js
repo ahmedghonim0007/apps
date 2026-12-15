@@ -319,7 +319,7 @@ async function newRoom(req, env) {
 /// Whether both players get the same ten questions. The room owns the question
 /// each player is on either way; flipping this is the only line that changes
 /// when he decides they should each have their own.
-const SAME_QUESTIONS = true;
+const SAME_QUESTIONS = false;
 
 /// How long a waiting room keeps its seat. The app shows this same five
 /// minutes counting down on the room screen; the two are read from here.
@@ -434,7 +434,8 @@ export class DuelRoom {
         // the same start time as everybody else.
         now: Date.now(),
         expiresAt: room.expiresAt || 0,
-        qs: room.qs,
+        // Each player gets his own ten; the room holds both lists.
+        qs: this.listFor(room, role),
         host: { name: room.host.name, photo: room.host.photo },
         guest: room.guest ? { name: room.guest.name, photo: room.guest.photo } : null,
       }));
