@@ -343,7 +343,9 @@ export class DuelRoom {
     const url = new URL(req.url);
     const room = await this.load();
 
-    if (url.pathname === '/new') {
+    // The worker forwards the caller's own request, so the path still carries
+    // /api/duel/<code> in front of the part this object answers.
+    if (url.pathname.endsWith('/new')) {
       const body = await req.json();
       this.room = {
         code: body.code,
@@ -360,7 +362,7 @@ export class DuelRoom {
       return this.json({ code: this.room.code });
     }
 
-    if (url.pathname === '/state') {
+    if (url.pathname.endsWith('/state')) {
       if (!room) return this.json({ error: 'gone' }, 404);
       return this.json({
         code: room.code,
@@ -372,7 +374,7 @@ export class DuelRoom {
       });
     }
 
-    if (url.pathname === '/ws') {
+    if (url.pathname.endsWith('/ws')) {
       if (!room) return new Response('gone', { status: 404 });
       const role = url.searchParams.get('role') === 'guest' ? 'guest' : 'host';
       const name = (url.searchParams.get('name') || '').slice(0, 40);
