@@ -112,6 +112,10 @@ export default {
       if (req.method !== 'GET') return json({ error: 'method' }, 405);
       return postComments(req, env);
     }
+    if (url.pathname === '/api/posts/cdelete') {
+      if (req.method !== 'POST') return json({ error: 'method' }, 405);
+      return postCommentDelete(req, env);
+    }
     if (url.pathname === '/api/posts/clike') {
       if (req.method !== 'POST') return json({ error: 'method' }, 405);
       return postCommentLike(req, env);
@@ -2232,6 +2236,62 @@ async function postComments(req, env) {
     });
   }
   return json({ count: out.length, comments: out });
+}
+
+/// POST /api/posts/cdelete {post, comment} — one comment taken off a post.
+/// Two people may do it: the one who wrote the comment, and the one who wrote
+/// the post it sits on.
+async function postCommentDelete(req, env) {
+  let body;
+  try {
+    body = await req.json();
+  } catch (e) {
+    return json({ error: 'bad json' }, 400);
+  }
+  const me = await caller(req, env);
+  if (!me) return json({ error: 'bad token' }, 401);
+  if (!me.sub) return json({ error: 'no_id' }, 403);
+  const id = String(body.post || '');
+  if (!/^[0-9]{13}-[a-z0-9]{5}$/.test(id)) return json({ error: 'not found' }, 404);
+  const cid = String(body.comment || '');
+  if (!/^[0-9]{13}-[a-z0-9]{5}$/.test(cid)) return json({ error: 'not found' }, 404);
+
+  let rec = null;
+  try {
+    rec = await env.PROFILES.get('post:' + id, { type: 'json' });
+  } catch (e) {
+    return json({ error: 'storage unavailable' }, 503);
+  }
+  if (!rec || rec.gender !== me.gender || !canSee(rec, me)) {
+    return json({ error: 'not found' }, 404);
+  }
+
+  const key = 'pc:' + id + ':' + cid;
+  let c = null;
+  try {
+    c = await env.PROFILES.get(key, { type: 'json' });
+  } catch (e) {
+    return json({ error: 'storage unavailable' }, 503);
+  }
+  // Already gone is the answer he wanted.
+  if (!c) return json({ ok: true, gone: true });
+
+  const writer = !!(c.sub && c.sub === me.sub);
+  const owner = !!(rec.sub && rec.sub === me.sub);
+  if (!writer && !owner) return json({ error: 'not yours' }, 403);
+
+  try {
+    await env.PROFILES.delete(key);
+    await idxDel(env, 'pc:' + id + ':', key);
+    await env.PROFILES.delete('pcm:' + cid);
+    await env.PROFILES.put(
+      'post:' + id,
+      JSON.stringify({ ...rec, cm: Math.max(0, (rec.cm || 0) - 1) }),
+    );
+  } catch (e) {
+    return json({ error: 'storage unavailable' }, 503);
+  }
+  return json({ ok: true, count: Math.max(0, (rec.cm || 0) - 1) });
 }
 
 /// POST /api/posts/clike {post, comment, reaction} — a reaction on one comment,
