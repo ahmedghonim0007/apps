@@ -88,6 +88,10 @@ export default {
       if (req.method !== 'POST') return json({ error: 'method' }, 405);
       return callAdd(req, env);
     }
+    if (url.pathname === '/api/calls/answer') {
+      if (req.method !== 'POST') return json({ error: 'method' }, 405);
+      return callAnswer(req, env);
+    }
     if (url.pathname === '/api/calls/mine') {
       if (req.method !== 'GET') return json({ error: 'method' }, 405);
       return callMine(req, env);
@@ -2598,12 +2602,15 @@ async function callAdd(req, env) {
   const fd = (await idxRead(env, 'fd:' + me.id + ':')) || [];
   const isFriend = fd.some((k) => String(k) === 'fd:' + me.id + ':' + person);
   if (!isFriend) return json({ error: 'not_friend' }, 403);
+  // Adding someone is an invitation, not a seat: he is in the call only when
+  // he says yes, and the owner is told when he says no.
   if (!rec.members.includes(person)) {
     if (rec.members.length >= CALL_MAX) return json({ error: 'full' }, 409);
-    rec.members.push(person);
+    rec.invites = rec.invites || {};
+    rec.invites[person] = 'pending';
     await callPut(env, id, rec);
   }
-  return json({ id, kind: rec.kind, members: rec.members });
+  return json({ id, kind: rec.kind, members: rec.members, invites: rec.invites || {} });
 }
 
 /// base64url of bytes, the way a JWT wants them.
@@ -2710,6 +2717,13 @@ async function callMine(req, env) {
         const o = await env.PROFILES.get('p:' + rec.owner, { type: 'json' });
         ownerName = (o && o.name) || '';
       } catch (e) {}
+      const invites = rec.invites || {};
+      const iAmInvited = invites[me.id] === 'pending';
+      const iAmIn = rec.members.includes(me.id);
+      const declined = Object.keys(invites)
+        .filter((k) => invites[k] === 'declined')
+        .map((k) => k);
+      if (!iAmIn && !iAmInvited && rec.owner !== me.id) continue;
       out.push({
         id: String(k.name).slice('call:'.length),
         kind: rec.kind || 'voice',
@@ -2717,8 +2731,41 @@ async function callMine(req, env) {
         ownerName,
         count: rec.members.length,
         mine: rec.owner === me.id,
+        invited: iAmInvited,
+        declined,
       });
     }
   } catch (e) {}
   return json({ calls: out });
+}
+
+/// The invited person answers: موافق puts him in the room, لا keeps him out and
+/// tells the owner that he said no.
+async function callAnswer(req, env) {
+  const me = await caller(req, env);
+  if (!me) return json({ error: 'bad token' }, 401);
+  if (!me.id) return json({ error: 'no_id' }, 403);
+  let body = {};
+  try {
+    body = await req.json();
+  } catch (e) {}
+  const id = String(body.id || '');
+  const accept = body.accept === true;
+  const rec = await callGet(env, id);
+  if (!rec) return json({ error: 'no_call' }, 404);
+  rec.invites = rec.invites || {};
+  if (rec.invites[me.id] !== 'pending' && !rec.members.includes(me.id)) {
+    return json({ error: 'not_invited' }, 403);
+  }
+  if (accept) {
+    if (!rec.members.includes(me.id)) {
+      if (rec.members.length >= CALL_MAX) return json({ error: 'full' }, 409);
+      rec.members.push(me.id);
+    }
+    rec.invites[me.id] = 'accepted';
+  } else {
+    rec.invites[me.id] = 'declined';
+  }
+  await callPut(env, id, rec);
+  return json({ id, accepted: accept, members: rec.members });
 }
