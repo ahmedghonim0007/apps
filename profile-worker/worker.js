@@ -1435,7 +1435,7 @@ const POST_IMAGE_MAX = 1300000; // base64 characters, about 950 KB of picture
 const POST_VOICE_MAX = 1700000;
 const POST_VIDEO_MAX = 6000000; // about 4.4 MB of video
 const WALL_PAGE = 40;
-const REACTION_IDS = ['like', 'laugh', 'sad', 'angry'];
+const REACTION_IDS = ['like', 'love', 'heart', 'laugh', 'sad', 'angry'];
 
 function postId(at) {
   const b = new Uint8Array(5);
@@ -1586,7 +1586,7 @@ async function postNew(req, env) {
     vis,
     to,
     edited: 0,
-    reactions: { like: 0, laugh: 0, sad: 0, angry: 0 },
+    reactions: { like: 0, love: 0, heart: 0, laugh: 0, sad: 0, angry: 0 },
   };
   try {
     if (media) {
@@ -1784,7 +1784,7 @@ async function postReact(req, env) {
   } catch (e) {
     had = '';
   }
-  const counts = { like: 0, laugh: 0, sad: 0, angry: 0, ...(rec.reactions || {}) };
+  const counts = { like: 0, love: 0, heart: 0, laugh: 0, sad: 0, angry: 0, ...(rec.reactions || {}) };
   let now = want;
   if (had === want) {
     counts[want] = Math.max(0, (counts[want] || 0) - 1);
@@ -2309,7 +2309,7 @@ async function postShare(req, env) {
     seconds: 0,
     at,
     mentions: [],
-    reactions: { like: 0, laugh: 0, sad: 0, angry: 0 },
+    reactions: { like: 0, love: 0, heart: 0, laugh: 0, sad: 0, angry: 0 },
     shared: {
       id: src.id,
       name: src.name || '',
