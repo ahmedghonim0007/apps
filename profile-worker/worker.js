@@ -112,6 +112,10 @@ export default {
       if (req.method !== 'GET') return json({ error: 'method' }, 405);
       return postComments(req, env);
     }
+    if (url.pathname === '/api/posts/clike') {
+      if (req.method !== 'POST') return json({ error: 'method' }, 405);
+      return postCommentLike(req, env);
+    }
     if (url.pathname === '/api/posts/react') {
       if (req.method !== 'POST') return json({ error: 'method' }, 405);
       return postReact(req, env);
@@ -2070,6 +2074,10 @@ async function postComment(req, env) {
   const text = String(body.text || '').trim();
   const media = typeof body.media === 'string' ? body.media : '';
   const seconds = Math.max(0, Math.min(600, Number(body.seconds) || 0));
+  const replyTo = String(body.reply || '');
+  if (replyTo && !/^[0-9]{13}-[a-z0-9]{5}$/.test(replyTo)) {
+    return json({ error: 'not found' }, 404);
+  }
   if (!text && !media) return json({ error: 'empty' }, 400);
   if (text.length > COMMENT_MAX) return json({ error: 'too_long' }, 413);
   if (media.length > POST_VOICE_MAX) return json({ error: 'too_big' }, 413);
@@ -2083,6 +2091,17 @@ async function postComment(req, env) {
   }
   if (!rec || rec.gender !== me.gender || !canSee(rec, me)) {
     return json({ error: 'not found' }, 404);
+  }
+
+  // A reply points at a comment on the same post, or it does not exist.
+  if (replyTo) {
+    let parent = null;
+    try {
+      parent = await env.PROFILES.get('pc:' + id + ':' + replyTo, { type: 'json' });
+    } catch (e) {
+      parent = null;
+    }
+    if (!parent) return json({ error: 'not found' }, 404);
   }
 
   let mine = null;
@@ -2102,6 +2121,8 @@ async function postComment(req, env) {
     seconds,
     kind: media ? 'voice' : 'text',
     at,
+    reply: replyTo,
+    likers: [],
   };
   try {
     if (media) {
@@ -2128,6 +2149,9 @@ async function postComment(req, env) {
       kind: comment.kind,
       media: media ? '/api/posts/cmedia/' + cid : '',
       mine: true,
+      reply: replyTo,
+      likes: 0,
+      myLike: false,
     },
     count: (rec.cm || 0) + 1,
   });
@@ -2171,9 +2195,61 @@ async function postComments(req, env) {
       kind: c.kind || 'text',
       media: c.kind === 'voice' ? '/api/posts/cmedia/' + c.id : '',
       mine: !!(me.sub && c.sub === me.sub),
+      reply: c.reply || '',
+      likes: Array.isArray(c.likers) ? c.likers.length : 0,
+      myLike: !!(me.sub && Array.isArray(c.likers) && c.likers.includes(me.sub)),
     });
   }
   return json({ count: out.length, comments: out });
+}
+
+/// POST /api/posts/clike {post, comment} — a like on one comment, and the
+/// same press takes it back. Kept on the comment itself so the list costs no
+/// extra read per comment.
+async function postCommentLike(req, env) {
+  let body;
+  try {
+    body = await req.json();
+  } catch (e) {
+    return json({ error: 'bad json' }, 400);
+  }
+  const me = await caller(req, env);
+  if (!me) return json({ error: 'bad token' }, 401);
+  if (!me.gender) return json({ error: 'no_gender' }, 403);
+  if (!me.sub) return json({ error: 'no_id' }, 403);
+  const id = String(body.post || '');
+  if (!/^[0-9]{13}-[a-z0-9]{5}$/.test(id)) return json({ error: 'not found' }, 404);
+  const cid = String(body.comment || '');
+  if (!/^[0-9]{13}-[a-z0-9]{5}$/.test(cid)) return json({ error: 'not found' }, 404);
+
+  let rec = null;
+  try {
+    rec = await env.PROFILES.get('post:' + id, { type: 'json' });
+  } catch (e) {
+    return json({ error: 'storage unavailable' }, 503);
+  }
+  if (!rec || rec.gender !== me.gender || !canSee(rec, me)) {
+    return json({ error: 'not found' }, 404);
+  }
+
+  const key = 'pc:' + id + ':' + cid;
+  let c = null;
+  try {
+    c = await env.PROFILES.get(key, { type: 'json' });
+  } catch (e) {
+    return json({ error: 'storage unavailable' }, 503);
+  }
+  if (!c) return json({ error: 'not found' }, 404);
+
+  const likers = Array.isArray(c.likers) ? c.likers.slice() : [];
+  const had = likers.indexOf(me.sub) >= 0;
+  const now = had ? likers.filter((x) => x !== me.sub) : [...likers, me.sub];
+  try {
+    await env.PROFILES.put(key, JSON.stringify({ ...c, likers: now }));
+  } catch (e) {
+    return json({ error: 'storage unavailable' }, 503);
+  }
+  return json({ ok: true, likes: now.length, myLike: !had });
 }
 
 /// POST /api/posts/share {post, text} — someone else's post, put on his own
