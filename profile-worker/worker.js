@@ -78,6 +78,25 @@ export default {
       if (req.method !== 'POST') return json({ error: 'method' }, 405);
       return chatSend(req, env);
     }
+    // المكالمات: a room the owner makes, the friends he adds to it, and the
+    // token that lets one of them in. Nothing here says who the calls run on.
+    if (url.pathname === '/api/calls/new') {
+      if (req.method !== 'POST') return json({ error: 'method' }, 405);
+      return callNew(req, env);
+    }
+    if (url.pathname === '/api/calls/add') {
+      if (req.method !== 'POST') return json({ error: 'method' }, 405);
+      return callAdd(req, env);
+    }
+    if (url.pathname === '/api/calls/token') {
+      if (req.method !== 'POST') return json({ error: 'method' }, 405);
+      return callToken(req, env);
+    }
+    if (url.pathname === '/api/calls/end') {
+      if (req.method !== 'POST') return json({ error: 'method' }, 405);
+      return callEnd(req, env);
+    }
+
     // الأصدقاء: a request, an answer, and the two lists.
     if (url.pathname === '/api/friends/ask') {
       if (req.method !== 'POST') return json({ error: 'method' }, 405);
@@ -2507,4 +2526,157 @@ async function commentMedia(req, env, cid) {
       ...CORS,
     },
   });
+}
+
+// ——————————————————————————————— المكالمات
+//
+// A call is a room the owner makes, and only the friends he adds may enter it.
+// The room lives in KV under `call:<id>`: who owns it, whether it is voice or
+// video, and who is inside. The join token is signed here with the call
+// service's own key, so the phone never holds a key and nobody can mint his own
+// way into a room. Nothing in any answer names the service the calls run on.
+
+const CALL_MAX = 8;
+
+function callId() {
+  const a = 'abcdefghjkmnpqrstuvwxyz23456789';
+  let s = '';
+  const r = crypto.getRandomValues(new Uint8Array(12));
+  for (const b of r) s += a[b % a.length];
+  return s;
+}
+
+/// The room as it is stored, or null.
+async function callGet(env, id) {
+  try {
+    return await env.PROFILES.get('call:' + id, { type: 'json' });
+  } catch (e) {
+    return null;
+  }
+}
+
+async function callPut(env, id, rec) {
+  await env.PROFILES.put('call:' + id, JSON.stringify(rec), {
+    expirationTtl: 60 * 60 * 12,
+  });
+}
+
+async function callNew(req, env) {
+  const me = await caller(req, env);
+  if (!me) return json({ error: 'bad token' }, 401);
+  if (!me.id) return json({ error: 'no_id' }, 403);
+  let body = {};
+  try {
+    body = await req.json();
+  } catch (e) {}
+  const kind = body.kind === 'video' ? 'video' : 'voice';
+  const id = callId();
+  const rec = { owner: me.id, kind, members: [me.id], at: Date.now() };
+  await callPut(env, id, rec);
+  return json({ id, kind, members: rec.members });
+}
+
+async function callAdd(req, env) {
+  const me = await caller(req, env);
+  if (!me) return json({ error: 'bad token' }, 401);
+  if (!me.id) return json({ error: 'no_id' }, 403);
+  let body = {};
+  try {
+    body = await req.json();
+  } catch (e) {}
+  const id = String(body.id || '');
+  const person = String(body.person || '');
+  if (!id || !person) return json({ error: 'bad request' }, 400);
+  const rec = await callGet(env, id);
+  if (!rec) return json({ error: 'no_call' }, 404);
+  // Only the owner adds anyone, and only a friend of his.
+  if (rec.owner !== me.id) return json({ error: 'not_owner' }, 403);
+  const fd = (await idxRead(env, 'fd:' + me.id + ':')) || [];
+  const isFriend = fd.some((k) => String(k) === 'fd:' + me.id + ':' + person);
+  if (!isFriend) return json({ error: 'not_friend' }, 403);
+  if (!rec.members.includes(person)) {
+    if (rec.members.length >= CALL_MAX) return json({ error: 'full' }, 409);
+    rec.members.push(person);
+    await callPut(env, id, rec);
+  }
+  return json({ id, kind: rec.kind, members: rec.members });
+}
+
+/// base64url of bytes, the way a JWT wants them.
+function b64u(bytes) {
+  let s = '';
+  for (const b of new Uint8Array(bytes)) s += String.fromCharCode(b);
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+/// A join token for one person in one room, signed with the call service's key.
+async function callJwt(env, identity, room, name, ttl) {
+  const key = env.LIVEKIT_API_KEY;
+  const secret = env.LIVEKIT_API_SECRET;
+  if (!key || !secret) return null;
+  const now = Math.floor(Date.now() / 1000);
+  const header = { alg: 'HS256', typ: 'JWT' };
+  const payload = {
+    iss: key,
+    sub: identity,
+    nbf: now - 10,
+    exp: now + ttl,
+    name: name || '',
+    video: {
+      room,
+      roomJoin: true,
+      canPublish: true,
+      canSubscribe: true,
+      canPublishData: true,
+    },
+  };
+  const enc = new TextEncoder();
+  const body = b64u(enc.encode(JSON.stringify(header))) + '.' + b64u(enc.encode(JSON.stringify(payload)));
+  const k = await crypto.subtle.importKey(
+    'raw',
+    enc.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  );
+  const sig = await crypto.subtle.sign('HMAC', k, enc.encode(body));
+  return body + '.' + b64u(sig);
+}
+
+async function callToken(req, env) {
+  const me = await caller(req, env);
+  if (!me) return json({ error: 'bad token' }, 401);
+  if (!me.id) return json({ error: 'no_id' }, 403);
+  let body = {};
+  try {
+    body = await req.json();
+  } catch (e) {}
+  const id = String(body.id || '');
+  const rec = await callGet(env, id);
+  if (!rec) return json({ error: 'no_call' }, 404);
+  if (!rec.members.includes(me.id)) return json({ error: 'not_member' }, 403);
+  const token = await callJwt(env, me.id, 'c' + id, me.name || '', 60 * 60 * 3);
+  if (!token) return json({ error: 'calls_off' }, 503);
+  return json({ id, kind: rec.kind, token, url: env.LIVEKIT_URL || '', members: rec.members });
+}
+
+/// The owner closes the room. `seconds` is what he says the call lasted; the
+/// minute book takes it from here.
+async function callEnd(req, env) {
+  const me = await caller(req, env);
+  if (!me) return json({ error: 'bad token' }, 401);
+  if (!me.id) return json({ error: 'no_id' }, 403);
+  let body = {};
+  try {
+    body = await req.json();
+  } catch (e) {}
+  const id = String(body.id || '');
+  const rec = await callGet(env, id);
+  if (!rec) return json({ error: 'no_call' }, 404);
+  if (rec.owner !== me.id) return json({ error: 'not_owner' }, 403);
+  const seconds = Math.max(0, Math.min(60 * 60 * 6, Math.floor(Number(body.seconds) || 0)));
+  try {
+    await env.PROFILES.delete('call:' + id);
+  } catch (e) {}
+  return json({ id, seconds });
 }
