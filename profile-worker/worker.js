@@ -116,6 +116,18 @@ export default {
       if (req.method !== 'POST') return json({ error: 'method' }, 405);
       return postReact(req, env);
     }
+    if (url.pathname === '/api/posts/delete') {
+      if (req.method !== 'POST') return json({ error: 'method' }, 405);
+      return postDelete(req, env);
+    }
+    if (url.pathname === '/api/posts/edit') {
+      if (req.method !== 'POST') return json({ error: 'method' }, 405);
+      return postEdit(req, env);
+    }
+    if (url.pathname === '/api/posts/privacy') {
+      if (req.method !== 'POST') return json({ error: 'method' }, 405);
+      return postPrivacy(req, env);
+    }
     const cmm = url.pathname.match(/^\/api\/posts\/cmedia\/([0-9]{13}-[a-z0-9]{5})$/);
     if (cmm) {
       if (req.method !== 'GET') return json({ error: 'method' }, 405);
@@ -1004,6 +1016,21 @@ async function idxRead(env, prefix) {
 
 /// Keeps an index in step with a write. With no index yet it does nothing: the
 /// next read builds one from the prefix and that write is already in it.
+async function idxDel(env, prefix, key) {
+  try {
+    const v = await env.PROFILES.get('idx:' + prefix, { type: 'json' });
+    if (!v || !Array.isArray(v.keys)) return;
+    const next = v.keys.filter((k) => k !== key);
+    if (next.length === v.keys.length) return;
+    await env.PROFILES.put(
+      'idx:' + prefix,
+      JSON.stringify({ keys: next, at: Date.now() }),
+    );
+  } catch (e) {
+    // A stale entry only costs one read: the record is gone either way.
+  }
+}
+
 async function idxAdd(env, prefix, key) {
   try {
     const v = await env.PROFILES.get('idx:' + prefix, { type: 'json' });
@@ -1416,6 +1443,22 @@ function postId(at) {
 
 /// The post as the wall draws it: no sub, no secret, nothing about the reader
 /// except the face he chose.
+/// Who may see a post. The wall is already one gender's, so that check stays
+/// where it is; this decides the post's own audience on top of it:
+///   all   — everyone on that wall (the default, and what every old post is)
+///   me    — the writer alone
+///   only  — the writer, and the people he ticked in [to], and nobody else
+function canSee(rec, me) {
+  if (!rec || !me) return false;
+  if (rec.sub && me.sub && rec.sub === me.sub) return true;
+  const vis = rec.vis || 'all';
+  if (vis === 'me') return false;
+  if (vis === 'only') {
+    return Array.isArray(rec.to) && rec.to.includes(me.id);
+  }
+  return true;
+}
+
 function postCard(rec, me, myReaction) {
   return {
     id: rec.id,
@@ -1438,6 +1481,10 @@ function postCard(rec, me, myReaction) {
     shared: rec.shared || null,
     reactions: rec.reactions || {},
     myReaction: myReaction || '',
+    vis: rec.vis || 'all',
+    // The list is the writer's business: nobody else is told who was ticked.
+    to: me && rec.sub && rec.sub === me.sub ? rec.to || [] : [],
+    edited: rec.edited || 0,
   };
 }
 
@@ -1506,6 +1553,18 @@ async function postNew(req, env) {
 
   const at = Date.now();
   const id = postId(at);
+  const vis = ['all', 'me', 'only'].includes(body.vis) ? body.vis : 'all';
+  const to = [];
+  if (vis === 'only' && Array.isArray(body.to)) {
+    for (const raw of body.to.slice(0, 50)) {
+      const id2 = String(raw || '').trim().toLowerCase();
+      if (!/^[a-z0-9]{6,16}$/.test(id2) || id2 === me.id) continue;
+      if (to.includes(id2)) continue;
+      to.push(id2);
+    }
+  }
+  if (vis === 'only' && !to.length) return json({ error: 'no_audience' }, 400);
+
   const post = {
     id,
     sub: me.sub,
@@ -1520,6 +1579,9 @@ async function postNew(req, env) {
     seconds,
     at,
     mentions,
+    vis,
+    to,
+    edited: 0,
     reactions: { like: 0, laugh: 0, sad: 0, angry: 0 },
   };
   try {
@@ -1555,6 +1617,7 @@ async function postWall(req, env) {
       continue;
     }
     if (!rec || rec.gender !== me.gender) continue;
+    if (!canSee(rec, me)) continue;
     if (since && (rec.at || 0) <= since) continue;
     let mine = '';
     try {
@@ -1566,6 +1629,119 @@ async function postWall(req, env) {
   }
   posts.reverse();
   return json({ gender: me.gender, count: posts.length, posts });
+}
+
+/// POST /api/posts/delete {post} — his own post, taken off the wall. The
+/// record and its media go, and the index forgets the key so the wall stops
+/// reading it. Nobody else can delete it: the writer's id is checked here.
+async function postDelete(req, env) {
+  let body;
+  try {
+    body = await req.json();
+  } catch (e) {
+    return json({ error: 'bad json' }, 400);
+  }
+  const me = await caller(req, env);
+  if (!me) return json({ error: 'bad token' }, 401);
+  const id = String(body.post || '');
+  if (!/^[0-9]{13}-[a-z0-9]{5}$/.test(id)) return json({ error: 'not found' }, 404);
+  let rec = null;
+  try {
+    rec = await env.PROFILES.get('post:' + id, { type: 'json' });
+  } catch (e) {
+    return json({ error: 'storage unavailable' }, 503);
+  }
+  if (!rec) return json({ ok: true, gone: true });
+  if (!me.sub || rec.sub !== me.sub) return json({ error: 'not yours' }, 403);
+  try {
+    await env.PROFILES.delete('post:' + id);
+    await idxDel(env, 'post:', 'post:' + id);
+    await env.PROFILES.delete('pm:' + id);
+  } catch (e) {
+    return json({ error: 'storage unavailable' }, 503);
+  }
+  return json({ ok: true });
+}
+
+/// POST /api/posts/edit {post, text} — his own words, corrected. The post keeps
+/// the time it was written and carries the time it was changed, so the wall can
+/// say «تم التعديل».
+async function postEdit(req, env) {
+  let body;
+  try {
+    body = await req.json();
+  } catch (e) {
+    return json({ error: 'bad json' }, 400);
+  }
+  const me = await caller(req, env);
+  if (!me) return json({ error: 'bad token' }, 401);
+  const id = String(body.post || '');
+  if (!/^[0-9]{13}-[a-z0-9]{5}$/.test(id)) return json({ error: 'not found' }, 404);
+  const text = String(body.text || '').trim();
+  if (text.length > POST_TEXT_MAX) return json({ error: 'too_long' }, 413);
+  if (findBlocked(text)) return json({ error: 'blocked', why: 'word' }, 422);
+  let rec = null;
+  try {
+    rec = await env.PROFILES.get('post:' + id, { type: 'json' });
+  } catch (e) {
+    return json({ error: 'storage unavailable' }, 503);
+  }
+  if (!rec) return json({ error: 'not found' }, 404);
+  if (!me.sub || rec.sub !== me.sub) return json({ error: 'not yours' }, 403);
+  if (!text && !(rec.kind && rec.kind !== 'text')) {
+    return json({ error: 'empty' }, 400);
+  }
+  const edited = Date.now();
+  const next = { ...rec, text, edited };
+  try {
+    await env.PROFILES.put('post:' + id, JSON.stringify(next));
+  } catch (e) {
+    return json({ error: 'storage unavailable' }, 503);
+  }
+  return json({ ok: true, post: postCard(next, me, '') });
+}
+
+/// POST /api/posts/privacy {post, vis, to} — who sees it: everyone on the wall,
+/// him alone, or only the people he ticks.
+async function postPrivacy(req, env) {
+  let body;
+  try {
+    body = await req.json();
+  } catch (e) {
+    return json({ error: 'bad json' }, 400);
+  }
+  const me = await caller(req, env);
+  if (!me) return json({ error: 'bad token' }, 401);
+  const id = String(body.post || '');
+  if (!/^[0-9]{13}-[a-z0-9]{5}$/.test(id)) return json({ error: 'not found' }, 404);
+  const vis = ['all', 'me', 'only'].includes(body.vis) ? body.vis : '';
+  if (!vis) return json({ error: 'bad vis' }, 400);
+  const to = [];
+  if (vis === 'only') {
+    if (!Array.isArray(body.to)) return json({ error: 'no_audience' }, 400);
+    for (const raw of body.to.slice(0, 50)) {
+      const one = String(raw || '').trim().toLowerCase();
+      if (!/^[a-z0-9]{6,16}$/.test(one) || one === me.id) continue;
+      if (to.includes(one)) continue;
+      to.push(one);
+    }
+    if (!to.length) return json({ error: 'no_audience' }, 400);
+  }
+  let rec = null;
+  try {
+    rec = await env.PROFILES.get('post:' + id, { type: 'json' });
+  } catch (e) {
+    return json({ error: 'storage unavailable' }, 503);
+  }
+  if (!rec) return json({ error: 'not found' }, 404);
+  if (!me.sub || rec.sub !== me.sub) return json({ error: 'not yours' }, 403);
+  const next = { ...rec, vis, to };
+  try {
+    await env.PROFILES.put('post:' + id, JSON.stringify(next));
+  } catch (e) {
+    return json({ error: 'storage unavailable' }, 503);
+  }
+  return json({ ok: true, vis, to });
 }
 
 /// POST /api/posts/react {post, reaction} — the same face again takes it off,
@@ -1591,8 +1767,11 @@ async function postReact(req, env) {
   } catch (e) {
     return json({ error: 'storage unavailable' }, 503);
   }
-  // Same rule as everywhere else: a post of the other gender does not exist.
-  if (!rec || rec.gender !== me.gender) return json({ error: 'not found' }, 404);
+  // Same rule as everywhere else: a post of the other gender does not exist,
+  // and neither does one whose audience does not include him.
+  if (!rec || rec.gender !== me.gender || !canSee(rec, me)) {
+    return json({ error: 'not found' }, 404);
+  }
 
   const key = 'pr:' + id + ':' + me.sub;
   let had = '';
@@ -1902,7 +2081,9 @@ async function postComment(req, env) {
   } catch (e) {
     return json({ error: 'storage unavailable' }, 503);
   }
-  if (!rec || rec.gender !== me.gender) return json({ error: 'not found' }, 404);
+  if (!rec || rec.gender !== me.gender || !canSee(rec, me)) {
+    return json({ error: 'not found' }, 404);
+  }
 
   let mine = null;
   try {
@@ -1966,7 +2147,9 @@ async function postComments(req, env) {
   } catch (e) {
     return json({ error: 'storage unavailable' }, 503);
   }
-  if (!rec || rec.gender !== me.gender) return json({ error: 'not found' }, 404);
+  if (!rec || rec.gender !== me.gender || !canSee(rec, me)) {
+    return json({ error: 'not found' }, 404);
+  }
   const cmKeys = await idxRead(env, 'pc:' + id + ':');
   if (!cmKeys) return json({ error: 'storage unavailable', why: 'index' }, 503);
   const out = [];
@@ -2021,8 +2204,10 @@ async function postShare(req, env) {
     return json({ error: 'storage unavailable' }, 503);
   }
   // Same rule as everywhere else: a post of the other gender does not exist,
-  // so it cannot be shared either.
-  if (!src || src.gender !== me.gender) return json({ error: 'not found' }, 404);
+  // and neither does one he is not allowed to see.
+  if (!src || src.gender !== me.gender || !canSee(src, me)) {
+    return json({ error: 'not found' }, 404);
+  }
 
   let mine = null;
   try {
