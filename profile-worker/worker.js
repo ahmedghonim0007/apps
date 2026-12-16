@@ -88,6 +88,10 @@ export default {
       if (req.method !== 'POST') return json({ error: 'method' }, 405);
       return callAdd(req, env);
     }
+    if (url.pathname === '/api/calls/mine') {
+      if (req.method !== 'GET') return json({ error: 'method' }, 405);
+      return callMine(req, env);
+    }
     if (url.pathname === '/api/calls/token') {
       if (req.method !== 'POST') return json({ error: 'method' }, 405);
       return callToken(req, env);
@@ -2679,4 +2683,42 @@ async function callEnd(req, env) {
     await env.PROFILES.delete('call:' + id);
   } catch (e) {}
   return json({ id, seconds });
+}
+
+/// The open rooms this phone was put in, so a friend sees the call waiting for
+/// him without anyone having to send him a link. Only rooms made in the last
+/// three hours, and only ones he is a member of.
+async function callMine(req, env) {
+  const me = await caller(req, env);
+  if (!me) return json({ error: 'bad token' }, 401);
+  if (!me.id) return json({ error: 'no_id' }, 403);
+  const out = [];
+  try {
+    const list = await env.PROFILES.list({ prefix: 'call:', limit: 200 });
+    for (const k of list.keys) {
+      let rec = null;
+      try {
+        rec = await env.PROFILES.get(k.name, { type: 'json' });
+      } catch (e) {
+        continue;
+      }
+      if (!rec || !Array.isArray(rec.members)) continue;
+      if (!rec.members.includes(me.id)) continue;
+      if (Date.now() - (rec.at || 0) > 3 * 60 * 60 * 1000) continue;
+      let ownerName = '';
+      try {
+        const o = await env.PROFILES.get('p:' + rec.owner, { type: 'json' });
+        ownerName = (o && o.name) || '';
+      } catch (e) {}
+      out.push({
+        id: String(k.name).slice('call:'.length),
+        kind: rec.kind || 'voice',
+        owner: rec.owner,
+        ownerName,
+        count: rec.members.length,
+        mine: rec.owner === me.id,
+      });
+    }
+  } catch (e) {}
+  return json({ calls: out });
 }
