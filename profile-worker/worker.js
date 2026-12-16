@@ -1437,6 +1437,33 @@ const POST_VIDEO_MAX = 6000000; // about 4.4 MB of video
 const WALL_PAGE = 40;
 const REACTION_IDS = ['like', 'love', 'heart', 'laugh', 'sad', 'angry'];
 
+/// One comment's reactions, as the comment itself keeps them: a face per
+/// person, so nothing here can touch the post's own reactions. Comments written
+/// before reactions existed kept a plain list of likers; that list is read as
+/// «like» and is rewritten in the new shape the first time anyone reacts.
+function commentReactions(c, me) {
+  const rx = c && c.rx && typeof c.rx === 'object' ? c.rx : {};
+  const out = {};
+  for (const s of Object.keys(rx)) {
+    const v = rx[s];
+    if (REACTION_IDS.includes(v) && !out[s]) out[s] = v;
+  }
+  if (c && Array.isArray(c.likers)) {
+    for (const s of c.likers) if (s && !out[s]) out[s] = 'like';
+  }
+  const counts = {};
+  for (const id of REACTION_IDS) counts[id] = 0;
+  for (const v of Object.values(out)) counts[v] += 1;
+  const mine = me && me.sub ? out[me.sub] || '' : '';
+  return {
+    rx: out,
+    counts,
+    mine,
+    total: Object.keys(out).length,
+    likers: Object.keys(out).filter((s) => out[s] === 'like'),
+  };
+}
+
 function postId(at) {
   const b = new Uint8Array(5);
   crypto.getRandomValues(b);
@@ -2122,6 +2149,7 @@ async function postComment(req, env) {
     kind: media ? 'voice' : 'text',
     at,
     reply: replyTo,
+    rx: {},
     likers: [],
   };
   try {
@@ -2185,6 +2213,7 @@ async function postComments(req, env) {
       continue;
     }
     if (!c || (!c.text && c.kind !== 'voice')) continue;
+    const seen = commentReactions(c, me);
     out.push({
       id: c.id,
       name: c.name || '',
@@ -2196,16 +2225,19 @@ async function postComments(req, env) {
       media: c.kind === 'voice' ? '/api/posts/cmedia/' + c.id : '',
       mine: !!(me.sub && c.sub === me.sub),
       reply: c.reply || '',
-      likes: Array.isArray(c.likers) ? c.likers.length : 0,
-      myLike: !!(me.sub && Array.isArray(c.likers) && c.likers.includes(me.sub)),
+      likes: seen.total,
+      myLike: seen.mine === 'like',
+      reactions: seen.counts,
+      myReaction: seen.mine,
     });
   }
   return json({ count: out.length, comments: out });
 }
 
-/// POST /api/posts/clike {post, comment} — a like on one comment, and the
-/// same press takes it back. Kept on the comment itself so the list costs no
-/// extra read per comment.
+/// POST /api/posts/clike {post, comment, reaction} — a reaction on one comment,
+/// and the same face again takes it back. Kept on the comment itself, never on
+/// the post: the post's own reactions are a different record and this handler
+/// does not touch them. The list still costs no extra read per comment.
 async function postCommentLike(req, env) {
   let body;
   try {
@@ -2221,6 +2253,10 @@ async function postCommentLike(req, env) {
   if (!/^[0-9]{13}-[a-z0-9]{5}$/.test(id)) return json({ error: 'not found' }, 404);
   const cid = String(body.comment || '');
   if (!/^[0-9]{13}-[a-z0-9]{5}$/.test(cid)) return json({ error: 'not found' }, 404);
+  // Which face, if the app sent one. An older app sends none, and a like is
+  // what its own button meant.
+  const want = body.reaction ? String(body.reaction) : 'like';
+  if (!REACTION_IDS.includes(want)) return json({ error: 'bad reaction' }, 400);
 
   let rec = null;
   try {
@@ -2241,15 +2277,28 @@ async function postCommentLike(req, env) {
   }
   if (!c) return json({ error: 'not found' }, 404);
 
-  const likers = Array.isArray(c.likers) ? c.likers.slice() : [];
-  const had = likers.indexOf(me.sub) >= 0;
-  const now = had ? likers.filter((x) => x !== me.sub) : [...likers, me.sub];
+  const seen = commentReactions(c, me);
+  const rx = { ...seen.rx };
+  if (rx[me.sub] === want) delete rx[me.sub];
+  else rx[me.sub] = want;
+  const counts = {};
+  for (const id of REACTION_IDS) counts[id] = 0;
+  for (const v of Object.values(rx)) counts[v] += 1;
+  const likers = Object.keys(rx).filter((s) => rx[s] === 'like');
+  const total = Object.keys(rx).length;
   try {
-    await env.PROFILES.put(key, JSON.stringify({ ...c, likers: now }));
+    await env.PROFILES.put(key, JSON.stringify({ ...c, rx, likers }));
   } catch (e) {
     return json({ error: 'storage unavailable' }, 503);
   }
-  return json({ ok: true, likes: now.length, myLike: !had });
+  const mine = rx[me.sub] || '';
+  return json({
+    ok: true,
+    likes: total,
+    myLike: mine === 'like',
+    reactions: counts,
+    myReaction: mine,
+  });
 }
 
 /// POST /api/posts/share {post, text} — someone else's post, put on his own
