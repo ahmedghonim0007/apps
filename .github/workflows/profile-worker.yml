@@ -22,6 +22,7 @@ jobs:
           LIVEKIT_API_KEY: ${{ secrets.LIVEKIT_API_KEY }}
           LIVEKIT_API_SECRET: ${{ secrets.LIVEKIT_API_SECRET }}
           LIVEKIT_URL: ${{ secrets.LIVEKIT_URL }}
+          SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
         run: |
           set -e
           npm i -g wrangler@3 > /dev/null 2>&1
@@ -42,6 +43,10 @@ jobs:
           echo "$LIVEKIT_API_KEY" | wrangler secret put LIVEKIT_API_KEY --config profile-worker/wrangler.toml
           echo "$LIVEKIT_API_SECRET" | wrangler secret put LIVEKIT_API_SECRET --config profile-worker/wrangler.toml
           echo "$LIVEKIT_URL" | wrangler secret put LIVEKIT_URL --config profile-worker/wrangler.toml
+          # The key the worker signs a session with for a phone that never
+          # signed in with Google. Set from the repository secret, never written
+          # in the repository.
+          echo "$SESSION_SECRET" | wrangler secret put SESSION_SECRET --config profile-worker/wrangler.toml
           wrangler deploy --config profile-worker/wrangler.toml
           sleep 5
           curl -fsS "https://quran-rooms-profile.ahmedghonim0007.workers.dev/health" && echo " <- health"

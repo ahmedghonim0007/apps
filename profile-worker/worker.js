@@ -105,6 +105,14 @@ export default {
       return callEnd(req, env);
     }
 
+    // الحساب بلا جوجل: a phone that never signed in still owns the profile it
+    // published, and this trades that profile's own secret for a signed
+    // session so the same APIs answer it.
+    if (url.pathname === '/api/device/session') {
+      if (req.method !== 'POST') return json({ error: 'method' }, 405);
+      return deviceSession(req, env);
+    }
+
     // الأصدقاء: a request, an answer, and the two lists.
     if (url.pathname === '/api/friends/ask') {
       if (req.method !== 'POST') return json({ error: 'method' }, 405);
@@ -1087,8 +1095,37 @@ async function caller(req, env) {
   const h = req.headers.get('authorization') || '';
   const m = h.match(/^Bearer\s+(.+)$/i);
   if (!m) return null;
-  const claims = await verifyIdToken(m[1].trim(), env);
-  if (!claims) return null;
+  const bearer = m[1].trim();
+  const claims = await verifyIdToken(bearer, env);
+  if (!claims) {
+    // Not a Google token: it may be a session this worker signed for a phone
+    // that never signed in. It names a profile this server already holds, and
+    // the profile's own gender is what every answer is filtered by.
+    const sess = await readSession(env, bearer);
+    if (!sess) return null;
+    let rec = null;
+    try {
+      rec = await env.PROFILES.get('p:' + sess.id, { type: 'json' });
+    } catch (e) {
+      return null;
+    }
+    if (!rec || !rec.secret) return null;
+    const now = Date.now();
+    if (!rec.at || now - rec.at > 60000) {
+      try {
+        await env.PROFILES.put('p:' + sess.id, JSON.stringify({ ...rec, at: now }));
+      } catch (e) {}
+      rec = { ...rec, at: now };
+    }
+    return {
+      sub: 'dev:' + sess.id,
+      email: '',
+      gender: rec.gender || sess.g || '',
+      id: sess.id,
+      hide: !!rec.hide,
+      at: rec.at || 0,
+    };
+  }
   let bind = null;
   try {
     bind = await env.PROFILES.get('g:' + claims.sub, { type: 'json' });
@@ -2618,6 +2655,89 @@ function b64u(bytes) {
   let s = '';
   for (const b of new Uint8Array(bytes)) s += String.fromCharCode(b);
   return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+/// ── الحساب بلا جوجل ────────────────────────────────────────────────────────
+/// A phone that never signed in with Google still owns the profile it wrote
+/// here: the id and the secret it made on the phone. This trades that secret
+/// for a short signed session token, so the rest of the API can answer a
+/// person who has no Google account at all. The token names the profile, never
+/// an email, and it carries no power beyond that one profile.
+async function sessionKey(env) {
+  const secret = env.SESSION_SECRET;
+  if (!secret) return null;
+  return crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign', 'verify'],
+  );
+}
+
+async function signSession(env, id, gender, ttl) {
+  const k = await sessionKey(env);
+  if (!k) return null;
+  const now = Math.floor(Date.now() / 1000);
+  const payload = { id, g: gender || '', iat: now, exp: now + ttl };
+  const body = 's1.' + b64u(new TextEncoder().encode(JSON.stringify(payload)));
+  const sig = await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(body));
+  return body + '.' + b64u(sig);
+}
+
+async function readSession(env, token) {
+  const k = await sessionKey(env);
+  if (!k) return null;
+  const parts = String(token || '').split('.');
+  if (parts.length !== 3 || parts[0] !== 's1') return null;
+  const body = parts[0] + '.' + parts[1];
+  let ok = false;
+  try {
+    ok = await crypto.subtle.verify(
+      'HMAC',
+      k,
+      b64uBytes(parts[2]),
+      new TextEncoder().encode(body),
+    );
+  } catch (e) {
+    return null;
+  }
+  if (!ok) return null;
+  let payload = null;
+  try {
+    payload = JSON.parse(new TextDecoder().decode(b64uBytes(parts[1])));
+  } catch (e) {
+    return null;
+  }
+  if (!payload || typeof payload.id !== 'string' || !/^[a-z0-9]{6,16}$/.test(payload.id)) return null;
+  if (!(Number(payload.exp) > Math.floor(Date.now() / 1000))) return null;
+  return payload;
+}
+
+/// POST /api/device/session {id, secret} — the profile's own secret buys a
+/// session. A wrong secret is refused, and an unknown profile is refused the
+/// same way, so the answer never says which ids exist.
+async function deviceSession(req, env) {
+  let body = {};
+  try {
+    body = await req.json();
+  } catch (e) {}
+  const id = String(body.id || '').trim().toLowerCase();
+  const secret = String(body.secret || '');
+  if (!/^[a-z0-9]{6,16}$/.test(id) || secret.length < 16) {
+    return json({ error: 'forbidden' }, 403);
+  }
+  let rec = null;
+  try {
+    rec = await env.PROFILES.get('p:' + id, { type: 'json' });
+  } catch (e) {
+    return json({ error: 'storage unavailable' }, 503);
+  }
+  if (!rec || !rec.secret || rec.secret !== secret) return json({ error: 'forbidden' }, 403);
+  if (!rec.gender) return json({ error: 'no_gender' }, 403);
+  const token = await signSession(env, id, rec.gender, 60 * 60 * 24 * 30);
+  if (!token) return json({ error: 'sessions_off' }, 503);
+  return json({ id, gender: rec.gender, name: rec.name || '', token });
 }
 
 /// A join token for one person in one room, signed with the call service's key.
