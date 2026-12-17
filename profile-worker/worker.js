@@ -105,6 +105,24 @@ export default {
       return callEnd(req, env);
     }
 
+    // الحساب بالبريد: sign up, the code, sign in, and a fresh code.
+    if (url.pathname === '/api/account/signup') {
+      if (req.method !== 'POST') return json({ error: 'method' }, 405);
+      return accountSignup(req, env);
+    }
+    if (url.pathname === '/api/account/verify') {
+      if (req.method !== 'POST') return json({ error: 'method' }, 405);
+      return accountVerify(req, env);
+    }
+    if (url.pathname === '/api/account/login') {
+      if (req.method !== 'POST') return json({ error: 'method' }, 405);
+      return accountLogin(req, env);
+    }
+    if (url.pathname === '/api/account/resend') {
+      if (req.method !== 'POST') return json({ error: 'method' }, 405);
+      return accountResend(req, env);
+    }
+
     // الحساب بلا جوجل: a phone that never signed in still owns the profile it
     // published, and this trades that profile's own secret for a signed
     // session so the same APIs answer it.
@@ -2657,6 +2675,265 @@ function b64u(bytes) {
   return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
+/// ── الحساب بالبريد: sign up, the code, sign in ─────────────────────────────
+/// The account is the email address. One record per address holds the password
+/// as a slow hash with its own salt, whether the address was confirmed, and the
+/// profile it owns. Google is the other door to the same record: a Google token
+/// whose address matches opens the same account.
+const CODE_TTL_MS = 15 * 60 * 1000;
+const CODE_TRIES = 6;
+const SIGNUP_PER_HOUR = 5;
+
+function normEmail(v) {
+  const s = String(v || '').trim().toLowerCase();
+  if (s.length < 6 || s.length > 120) return '';
+  if (!/^[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}$/.test(s)) return '';
+  return s;
+}
+
+function hex(bytes) {
+  let out = '';
+  for (const b of new Uint8Array(bytes)) out += b.toString(16).padStart(2, '0');
+  return out;
+}
+
+/// PBKDF2-SHA256, 120k rounds. The salt is per account, so two people with the
+/// same password never share a hash.
+async function hashPassword(password, salt) {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', salt: enc.encode(salt), iterations: 120000, hash: 'SHA-256' },
+    key,
+    256,
+  );
+  return hex(bits);
+}
+
+function codeSix() {
+  const n = crypto.getRandomValues(new Uint32Array(1))[0] % 1000000;
+  return String(n).padStart(6, '0');
+}
+
+async function accountGet(env, email) {
+  try {
+    return await env.PROFILES.get('a:' + email, { type: 'json' });
+  } catch (e) {
+    return null;
+  }
+}
+
+async function accountPut(env, email, rec) {
+  await env.PROFILES.put('a:' + email, JSON.stringify(rec));
+}
+
+/// One send, one provider. The free tier is the point: Brevo first, Mailjet if
+/// that is what is configured. No provider configured means the code cannot be
+/// delivered, and the caller is told so plainly instead of being left waiting.
+async function sendCodeMail(env, to, code) {
+  const from = env.MAIL_FROM || '';
+  const fromName = env.MAIL_FROM_NAME || 'سكون';
+  const provider = String(env.MAIL_PROVIDER || '').toLowerCase();
+  if (!from || !provider) return { ok: false, why: 'mail_off' };
+  const subject = 'كود تأكيد سكون: ' + code;
+  const text =
+    'كود تأكيد بريدك في سكون هو: ' + code + '\n\n' +
+    'الكود صالح ١٥ دقيقة. لو مش إنت اللي طلبت التسجيل، اتجاهل الرسالة دي.\n\nسكون';
+  const html =
+    '<div style="font-family:Tahoma,Arial,sans-serif;direction:rtl;text-align:right;padding:18px">' +
+    '<p style="font-size:16px;margin:0 0 12px">كود تأكيد بريدك في سكون:</p>' +
+    '<p style="font-size:32px;letter-spacing:8px;font-weight:bold;margin:0 0 16px">' + code + '</p>' +
+    '<p style="font-size:13px;color:#555;margin:0">الكود صالح ١٥ دقيقة. لو مش إنت اللي طلبت التسجيل، اتجاهل الرسالة دي.</p>' +
+    '<p style="font-size:13px;color:#555;margin:14px 0 0">سكون</p></div>';
+  try {
+    let res;
+    if (provider === 'brevo') {
+      res = await fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: {
+          'api-key': env.MAIL_API_KEY || '',
+          'content-type': 'application/json',
+          accept: 'application/json',
+        },
+        body: JSON.stringify({
+          sender: { email: from, name: fromName },
+          to: [{ email: to }],
+          subject,
+          htmlContent: html,
+          textContent: text,
+        }),
+      });
+    } else if (provider === 'mailjet') {
+      const auth = btoa((env.MAIL_API_KEY || '') + ':' + (env.MAIL_API_SECRET || ''));
+      res = await fetch('https://api.mailjet.com/v3.1/send', {
+        method: 'POST',
+        headers: { authorization: 'Basic ' + auth, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          Messages: [
+            {
+              From: { Email: from, Name: fromName },
+              To: [{ Email: to }],
+              Subject: subject,
+              TextPart: text,
+              HTMLPart: html,
+            },
+          ],
+        }),
+      });
+    } else {
+      return { ok: false, why: 'mail_off' };
+    }
+    if (!res.ok) {
+      let why = '';
+      try {
+        why = (await res.text()).slice(0, 200);
+      } catch (e) {}
+      console.log('mail failed', res.status, why);
+      return { ok: false, why: 'mail_failed' };
+    }
+    return { ok: true };
+  } catch (e) {
+    console.log('mail threw', String(e).slice(0, 200));
+    return { ok: false, why: 'mail_failed' };
+  }
+}
+
+async function sendCode(env, email, rec) {
+  const code = codeSix();
+  rec.code = await hashPassword(code, email);
+  rec.codeExp = Date.now() + CODE_TTL_MS;
+  rec.tries = 0;
+  rec.sent = (rec.sent || 0) + 1;
+  await accountPut(env, email, rec);
+  return await sendCodeMail(env, email, code);
+}
+
+/// POST /api/account/signup {email, password}
+async function accountSignup(req, env) {
+  let body = {};
+  try {
+    body = await req.json();
+  } catch (e) {}
+  const email = normEmail(body.email);
+  const password = String(body.password || '');
+  if (!email) return json({ error: 'bad email' }, 400);
+  if (password.length < 8 || password.length > 128) return json({ error: 'bad password' }, 400);
+  // One address, a handful of codes an hour: enough for a mistake, not enough
+  // to use the app as a mail relay.
+  const rlKey = 'rl:' + email;
+  let rl = null;
+  try {
+    rl = await env.PROFILES.get(rlKey, { type: 'json' });
+  } catch (e) {}
+  const hourAgo = Date.now() - 60 * 60 * 1000;
+  const recent = ((rl && rl.at) || []).filter((t) => t > hourAgo);
+  if (recent.length >= SIGNUP_PER_HOUR) return json({ error: 'too many' }, 429);
+  let rec = await accountGet(env, email);
+  if (rec && rec.verified) return json({ error: 'exists' }, 409);
+  const salt = hex(crypto.getRandomValues(new Uint8Array(16)));
+  rec = {
+    email,
+    salt,
+    hash: await hashPassword(password, salt),
+    verified: false,
+    created: (rec && rec.created) || Date.now(),
+    profileId: (rec && rec.profileId) || '',
+    sub: (rec && rec.sub) || '',
+  };
+  const sent = await sendCode(env, email, rec);
+  recent.push(Date.now());
+  try {
+    await env.PROFILES.put(rlKey, JSON.stringify({ at: recent }), { expirationTtl: 3600 });
+  } catch (e) {}
+  if (!sent.ok) return json({ error: sent.why || 'mail_failed' }, 503);
+  return json({ ok: true, sent: true });
+}
+
+/// POST /api/account/resend {email}
+async function accountResend(req, env) {
+  let body = {};
+  try {
+    body = await req.json();
+  } catch (e) {}
+  const email = normEmail(body.email);
+  if (!email) return json({ error: 'bad email' }, 400);
+  const rec = await accountGet(env, email);
+  // Same answer whether or not the address is here: this endpoint never says
+  // which addresses exist.
+  if (!rec || rec.verified) return json({ ok: true });
+  if ((rec.sent || 0) >= SIGNUP_PER_HOUR * 2) return json({ error: 'too many' }, 429);
+  const sent = await sendCode(env, email, rec);
+  if (!sent.ok) return json({ error: sent.why || 'mail_failed' }, 503);
+  return json({ ok: true });
+}
+
+/// POST /api/account/verify {email, code, id, secret}
+/// The code is what makes the account real. The phone then hands over the
+/// profile it made for itself (its own id and secret), and that profile becomes
+/// the account's face in the app.
+async function accountVerify(req, env) {
+  let body = {};
+  try {
+    body = await req.json();
+  } catch (e) {}
+  const email = normEmail(body.email);
+  const code = String(body.code || '').trim();
+  if (!email || !/^[0-9]{6}$/.test(code)) return json({ error: 'bad request' }, 400);
+  const rec = await accountGet(env, email);
+  if (!rec) return json({ error: 'bad code' }, 403);
+  if (rec.verified) return json({ error: 'already' }, 409);
+  if (!rec.codeExp || Date.now() > rec.codeExp) return json({ error: 'expired' }, 410);
+  if ((rec.tries || 0) >= CODE_TRIES) return json({ error: 'too many' }, 429);
+  const want = rec.code || '';
+  const got = await hashPassword(code, email);
+  rec.tries = (rec.tries || 0) + 1;
+  if (want !== got) {
+    await accountPut(env, email, rec);
+    return json({ error: 'bad code' }, 403);
+  }
+  rec.verified = true;
+  rec.code = '';
+  rec.codeExp = 0;
+  rec.tries = 0;
+  const id = String(body.id || '').trim().toLowerCase();
+  const secret = String(body.secret || '');
+  if (/^[a-z0-9]{6,16}$/.test(id) && secret.length >= 16) {
+    rec.profileId = id;
+    // The profile the phone publishes next carries this same secret, so the two
+    // are the same person from here on.
+    let prof = null;
+    try {
+      prof = await env.PROFILES.get('p:' + id, { type: 'json' });
+    } catch (e) {}
+    if (prof && prof.secret && prof.secret !== secret) return json({ error: 'profile taken' }, 409);
+  }
+  await accountPut(env, email, rec);
+  const token = await signSession(env, rec.profileId || id, email, 60 * 60 * 24 * 30);
+  if (!token) return json({ error: 'sessions_off' }, 503);
+  return json({ ok: true, id: rec.profileId || id, email, token });
+}
+
+/// POST /api/account/login {email, password}
+async function accountLogin(req, env) {
+  let body = {};
+  try {
+    body = await req.json();
+  } catch (e) {}
+  const email = normEmail(body.email);
+  const password = String(body.password || '');
+  if (!email || !password) return json({ error: 'bad request' }, 400);
+  const rec = await accountGet(env, email);
+  // An address that never finished signing up opens nothing, and the answer
+  // does not say whether it exists.
+  if (!rec || !rec.verified || !rec.hash) return json({ error: 'denied' }, 403);
+  const got = await hashPassword(password, rec.salt);
+  if (got !== rec.hash) return json({ error: 'denied' }, 403);
+  if (!rec.profileId) return json({ error: 'no_profile' }, 409);
+  const token = await signSession(env, rec.profileId, email, 60 * 60 * 24 * 30);
+  if (!token) return json({ error: 'sessions_off' }, 503);
+  return json({ ok: true, id: rec.profileId, email, token });
+}
+
 /// ── الحساب بلا جوجل ────────────────────────────────────────────────────────
 /// A phone that never signed in with Google still owns the profile it wrote
 /// here: the id and the secret it made on the phone. This trades that secret
@@ -2675,11 +2952,11 @@ async function sessionKey(env) {
   );
 }
 
-async function signSession(env, id, gender, ttl) {
+async function signSession(env, id, email, ttl) {
   const k = await sessionKey(env);
   if (!k) return null;
   const now = Math.floor(Date.now() / 1000);
-  const payload = { id, g: gender || '', iat: now, exp: now + ttl };
+  const payload = { id, a: email || '', iat: now, exp: now + ttl };
   const body = 's1.' + b64u(new TextEncoder().encode(JSON.stringify(payload)));
   const sig = await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(body));
   return body + '.' + b64u(sig);
