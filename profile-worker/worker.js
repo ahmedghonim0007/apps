@@ -1442,7 +1442,7 @@ async function chatThread(req, env) {
     const at = Number(m.at) || 0;
     if (since && at <= since) continue;
     messages.push({
-      id: String(k.name).slice(String(k.name).lastIndexOf('/') + 1),
+      id: name.slice(name.lastIndexOf('/') + 1),
       from: m.from,
       mine: m.from === me.id,
       text: m.text,
