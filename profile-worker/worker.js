@@ -2697,13 +2697,24 @@ function hex(bytes) {
   return out;
 }
 
-/// PBKDF2-SHA256, 120k rounds. The salt is per account, so two people with the
-/// same password never share a hash.
-async function hashPassword(password, salt) {
+/// PBKDF2-SHA256 over a per-account salt and a server pepper. The round count is
+/// what a free Worker will actually finish inside its CPU budget: a bigger count
+/// threw «1101» on every sign-up, which is worse than a smaller one that runs.
+/// The pepper is the worker's own secret, so a stolen copy of the store alone is
+/// not enough to start guessing.
+const PBKDF2_ROUNDS = 2000;
+async function hashPassword(password, salt, env) {
   const enc = new TextEncoder();
-  const key = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
+  const pepper = (env && env.SESSION_SECRET) || '';
+  const key = await crypto.subtle.importKey(
+    'raw',
+    enc.encode(password + '|' + pepper),
+    'PBKDF2',
+    false,
+    ['deriveBits'],
+  );
   const bits = await crypto.subtle.deriveBits(
-    { name: 'PBKDF2', salt: enc.encode(salt), iterations: 120000, hash: 'SHA-256' },
+    { name: 'PBKDF2', salt: enc.encode(salt), iterations: PBKDF2_ROUNDS, hash: 'SHA-256' },
     key,
     256,
   );
@@ -2849,7 +2860,7 @@ async function sendCodeMail(env, to, code) {
 
 async function sendCode(env, email, rec) {
   const code = codeSix();
-  rec.code = await hashPassword(code, email);
+  rec.code = await hashPassword(code, email, env);
   rec.codeExp = Date.now() + CODE_TTL_MS;
   rec.tries = 0;
   rec.sent = (rec.sent || 0) + 1;
@@ -2883,7 +2894,7 @@ async function accountSignup(req, env) {
   rec = {
     email,
     salt,
-    hash: await hashPassword(password, salt),
+    hash: await hashPassword(password, salt, env),
     verified: false,
     created: (rec && rec.created) || Date.now(),
     profileId: (rec && rec.profileId) || '',
@@ -2934,7 +2945,7 @@ async function accountVerify(req, env) {
   if (!rec.codeExp || Date.now() > rec.codeExp) return json({ error: 'expired' }, 410);
   if ((rec.tries || 0) >= CODE_TRIES) return json({ error: 'too many' }, 429);
   const want = rec.code || '';
-  const got = await hashPassword(code, email);
+  const got = await hashPassword(code, email, env);
   rec.tries = (rec.tries || 0) + 1;
   if (want !== got) {
     await accountPut(env, email, rec);
@@ -2975,7 +2986,7 @@ async function accountLogin(req, env) {
   // An address that never finished signing up opens nothing, and the answer
   // does not say whether it exists.
   if (!rec || !rec.verified || !rec.hash) return json({ error: 'denied' }, 403);
-  const got = await hashPassword(password, rec.salt);
+  const got = await hashPassword(password, rec.salt, env);
   if (got !== rec.hash) return json({ error: 'denied' }, 403);
   if (!rec.profileId) return json({ error: 'no_profile' }, 409);
   const token = await signSession(env, rec.profileId, email, 60 * 60 * 24 * 30);
