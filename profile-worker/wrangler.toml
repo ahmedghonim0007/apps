@@ -29,3 +29,13 @@ class_name = "CardPool"
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["CardPool"]
+
+# الاجتماعي: كل بروفايل وبوست وتعليق ورسالة في أوبجكت واحد بتخزينه الخاص،
+# بره الـKV، عشان كتالوج الريلز ما يستهلكش حصة الكتابة بتاعته.
+[[durable_objects.bindings]]
+name = "STORE"
+class_name = "Store"
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["Store"]

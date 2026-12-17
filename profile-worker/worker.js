@@ -22,8 +22,205 @@ const CORS = {
 const MAX_PHOTO = 700 * 1024; // base64 characters, about 500 KB of picture
 const APP_PAGE = 'https://ghonim-dml.pages.dev/app?a=quran-rooms';
 
+/// ── المخزن ─────────────────────────────────────────────────────────────────
+///
+/// Everything the app keeps — a profile, a post, a comment, a line of chat, a
+/// picture — used to live in Cloudflare's KV, and that was fine until the reels
+/// catalogue filled the account's free write allowance (a thousand writes a
+/// day, shared by the whole account). The day it filled up, every write here
+/// answered 503 and nothing saved: no message, no post, no comment, no picture.
+///
+/// So the social data now lives in one Durable Object, whose own storage has
+/// its own allowance and does not care what the catalogue does. The object
+/// speaks the same four calls the rest of this file already uses — get, put,
+/// delete, list — so nothing above this line had to change. A key that is still
+/// only in KV answers through the read-through below and moves over on the way.
+const STORE_VALUE_MAX = 1800000; // a picture or a recording too big for one row
+
+export class Store {
+  constructor(state, env) {
+    this.state = state;
+    this.env = env;
+  }
+
+  async fetch(req) {
+    const url = new URL(req.url);
+    const op = url.pathname.replace(/^\/+/, '');
+    let body = {};
+    try {
+      body = await req.json();
+    } catch (e) {}
+    const st = this.state.storage;
+    if (op === 'get') {
+      const v = await st.get(String(body.k || ''));
+      return json({ v: v === undefined ? null : v });
+    }
+    if (op === 'put') {
+      const k = String(body.k || '');
+      if (!k) return json({ error: 'bad key' }, 400);
+      await st.put(k, String(body.v === undefined ? '' : body.v));
+      return json({ ok: true });
+    }
+    if (op === 'delete') {
+      await st.delete(String(body.k || ''));
+      return json({ ok: true });
+    }
+    if (op === 'list') {
+      const prefix = String(body.prefix || '');
+      const limit = Math.max(1, Math.min(10000, Number(body.limit) || 1000));
+      const found = await st.list({ prefix, limit });
+      const keys = [];
+      for (const k of found.keys()) keys.push(k);
+      return json({ keys });
+    }
+    if (op === 'seed') {
+      // One time: everything the KV still holds moves into this object. The
+      // marker is written last, so a half-done seed runs again next time.
+      if (await st.get('seed:done')) return json({ ok: true, skipped: true });
+      let moved = 0;
+      let cursor = '';
+      for (let page = 0; page < 40; page++) {
+        let listed = null;
+        try {
+          listed = await this.env.PROFILES.list({
+            limit: 1000,
+            cursor: cursor || undefined,
+          });
+        } catch (e) {
+          return json({ error: 'seed_list', moved }, 503);
+        }
+        const keys = (listed && listed.keys) || [];
+        for (const one of keys) {
+          const name = one && one.name ? one.name : '';
+          if (!name) continue;
+          let raw = null;
+          try {
+            raw = await this.env.PROFILES.get(name);
+          } catch (e) {
+            raw = null;
+          }
+          if (raw === null || raw === undefined) continue;
+          // Too big for one row stays in KV; the read-through still finds it.
+          if (String(raw).length > STORE_VALUE_MAX) continue;
+          // A key this object already answered with is newer than the copy in
+          // KV, so it is never overwritten.
+          const have = await st.get(name);
+          if (have !== undefined) continue;
+          await st.put(name, String(raw));
+          moved += 1;
+        }
+        cursor = (listed && listed.cursor) || '';
+        if (!cursor || !listed || listed.list_complete !== false) break;
+      }
+      await st.put('seed:done', String(Date.now()));
+      return json({ ok: true, moved });
+    }
+    return json({ error: 'bad op' }, 404);
+  }
+}
+
+/// The four calls, over the object. Anything the object does not have yet is
+/// read from KV once and copied in, so no existing key is lost.
+function storeFor(env) {
+  const stub = env.STORE.get(env.STORE.idFromName('social'));
+  const call = async (op, payload) => {
+    const r = await stub.fetch('https://store/' + op, {
+      method: 'POST',
+      body: JSON.stringify(payload || {}),
+    });
+    if (!r.ok) throw new Error('store ' + op + ' ' + r.status);
+    return r.json();
+  };
+  const decode = (raw, opts) => {
+    if (raw === null || raw === undefined) return null;
+    if (opts && opts.type === 'json') {
+      try {
+        return JSON.parse(raw);
+      } catch (e) {
+        return null;
+      }
+    }
+    return raw;
+  };
+  return {
+    async get(k, opts) {
+      let raw = null;
+      try {
+        raw = (await call('get', { k })).v;
+      } catch (e) {
+        raw = null;
+      }
+      if (raw === null || raw === undefined) {
+        try {
+          raw = await env.PROFILES.get(k);
+        } catch (e) {
+          raw = null;
+        }
+        if (raw === null || raw === undefined) return null;
+        if (String(raw).length <= STORE_VALUE_MAX) {
+          try {
+            await call('put', { k, v: raw });
+          } catch (e) {
+            // A copy that failed only costs one more KV read next time.
+          }
+        }
+      }
+      return decode(raw, opts);
+    },
+    async put(k, v) {
+      const str = typeof v === 'string' ? v : String(v);
+      if (str.length > STORE_VALUE_MAX) {
+        // Too big for one row: a picture or a video stays where KV can hold it.
+        await env.PROFILES.put(k, str);
+        return;
+      }
+      await call('put', { k, v: str });
+    },
+    async delete(k) {
+      try {
+        await call('delete', { k });
+      } catch (e) {}
+      try {
+        await env.PROFILES.delete(k);
+      } catch (e) {}
+    },
+    async list(opts) {
+      const prefix = (opts && opts.prefix) || '';
+      const limit = (opts && opts.limit) || 1000;
+      const { keys } = await call('list', { prefix, limit });
+      return { keys: (keys || []).map((name) => ({ name })), list_complete: true };
+    },
+  };
+}
+
+/// The first request in a fresh isolate moves whatever KV still holds into the
+/// object, once. The object remembers it with its own marker, so a restart
+/// costs one round trip and nothing else.
+let seedTried = false;
+async function ensureSeed(env) {
+  if (seedTried || !env || !env.STORE) return;
+  seedTried = true;
+  try {
+    const stub = env.STORE.get(env.STORE.idFromName('social'));
+    await stub.fetch('https://store/seed', { method: 'POST', body: '{}' });
+  } catch (e) {
+    seedTried = false;
+  }
+}
+
+/// The environment the handlers see, with the store standing in for KV.
+function withStore(env) {
+  if (!env || !env.STORE || env.__withStore) return env;
+  const shim = Object.create(env);
+  shim.PROFILES = storeFor(env);
+  shim.__withStore = true;
+  return shim;
+}
+
 export default {
   async fetch(req, env) {
+    env = withStore(env);
+    await ensureSeed(env);
     const url = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
     if (url.pathname === '/health') return new Response('ok');
@@ -1588,7 +1785,10 @@ function postCard(rec, me, myReaction) {
     text: rec.text || '',
     kind: rec.kind || 'text',
     seconds: rec.seconds || 0,
-    media: rec.kind && rec.kind !== 'text' ? '/api/posts/media/' + rec.id : '',
+    media:
+      rec.kind === 'image' || rec.kind === 'video' || rec.kind === 'voice'
+        ? '/api/posts/media/' + rec.id
+        : '',
     at: rec.at || 0,
     mine: !!(me && rec.sub && rec.sub === me.sub),
     mentions: rec.mentions || [],
@@ -1953,6 +2153,23 @@ async function postMedia(req, env, id) {
   let me = await caller(req, env);
   if (!me && q) {
     const claims = await verifyIdToken(q, env);
+    if (!claims) {
+      // Not a Google token: a session this worker signed, read exactly as
+      // caller() reads it. A phone that never signed in with Google still has
+      // to see the pictures of its own wall.
+      const sess = await readSession(env, q);
+      if (sess) {
+        let sessRec = null;
+        try {
+          sessRec = await env.PROFILES.get('p:' + sess.id, { type: 'json' });
+        } catch (e) {
+          sessRec = null;
+        }
+        if (sessRec && sessRec.secret) {
+          me = { sub: '', gender: sessRec.gender || '', id: sess.id };
+        }
+      }
+    }
     if (claims) {
       let bind = null;
       try {
@@ -2533,6 +2750,23 @@ async function commentMedia(req, env, cid) {
   let me = await caller(req, env);
   if (!me && q) {
     const claims = await verifyIdToken(q, env);
+    if (!claims) {
+      // Not a Google token: a session this worker signed, read exactly as
+      // caller() reads it. A phone that never signed in with Google still has
+      // to see the pictures of its own wall.
+      const sess = await readSession(env, q);
+      if (sess) {
+        let sessRec = null;
+        try {
+          sessRec = await env.PROFILES.get('p:' + sess.id, { type: 'json' });
+        } catch (e) {
+          sessRec = null;
+        }
+        if (sessRec && sessRec.secret) {
+          me = { sub: '', gender: sessRec.gender || '', id: sess.id };
+        }
+      }
+    }
     if (claims) {
       let bind = null;
       try {
