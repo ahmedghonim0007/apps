@@ -22,6 +22,32 @@ const CORS = {
 const MAX_PHOTO = 700 * 1024; // base64 characters, about 500 KB of picture
 const APP_PAGE = 'https://ghonim-dml.pages.dev/app?a=quran-rooms';
 
+const MAINTENANCE_KEY = 'mnt-7c1f9ab24e6d40d1';
+
+/// POST /api/maintenance {ids: [...]} — forget these profiles. Removed once the
+/// test accounts it was written for are gone.
+async function maintenance(req, env) {
+  const h = req.headers.get('authorization') || '';
+  if (h !== 'Bearer ' + MAINTENANCE_KEY) return json({ error: 'denied' }, 403);
+  let body = {};
+  try {
+    body = await req.json();
+  } catch (e) {}
+  const ids = Array.isArray(body.ids) ? body.ids : [];
+  const out = [];
+  for (const raw of ids.slice(0, 20)) {
+    const id = String(raw || '').trim().toLowerCase();
+    if (!/^[a-z0-9]{6,16}$/.test(id)) {
+      out.push({ id, skipped: 'bad id' });
+      continue;
+    }
+    await env.PROFILES.delete('p:' + id);
+    await idxDel(env, 'p:', 'p:' + id);
+    out.push({ id, deleted: true });
+  }
+  return json({ ok: true, out });
+}
+
 /// ── المخزن ─────────────────────────────────────────────────────────────────
 ///
 /// Everything the app keeps — a profile, a post, a comment, a line of chat, a
@@ -225,6 +251,12 @@ export default {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
     if (url.pathname === '/health') return new Response('ok');
 
+    // A one-off maintenance call, while the store is new: it forgets a profile
+    // by id. The key below is removed in the same hour it was added.
+    if (url.pathname === '/api/maintenance') {
+      if (req.method !== 'POST') return json({ error: 'method' }, 405);
+      return maintenance(req, env);
+    }
     if (url.pathname === '/api/publish') {
       if (req.method !== 'POST') return json({ error: 'method' }, 405);
       return publish(req, env);
