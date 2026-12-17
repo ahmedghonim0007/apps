@@ -2735,6 +2735,10 @@ async function sendCodeMail(env, to, code) {
   const fromName = env.MAIL_FROM_NAME || 'سكون';
   const provider = String(env.MAIL_PROVIDER || '').toLowerCase();
   if (!from || !provider) return { ok: false, why: 'mail_off' };
+  // The switch. Sending a code from his own address puts his name on mail that
+  // goes to strangers who install the app, so it stays off until he says yes:
+  // the switch is separate from the credentials on purpose.
+  if (String(env.MAIL_SEND_ENABLED || '') !== 'true') return { ok: false, why: 'mail_off' };
   const subject = 'كود تأكيد سكون: ' + code;
   const text =
     'كود تأكيد بريدك في سكون هو: ' + code + '\n\n' +
@@ -2779,6 +2783,51 @@ async function sendCodeMail(env, to, code) {
             },
           ],
         }),
+      });
+    } else if (provider === 'gmail') {
+      // Send through his own Gmail with a refresh token kept as a worker
+      // secret. One access token per send; the message is a plain RFC 822 mail.
+      const tok = await fetch('https://oauth2.googleapis.com/token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          client_id: env.MAIL_CLIENT_ID || '',
+          client_secret: env.MAIL_CLIENT_SECRET || '',
+          refresh_token: env.MAIL_REFRESH_TOKEN || '',
+          grant_type: 'refresh_token',
+        }).toString(),
+      });
+      if (!tok.ok) {
+        console.log('gmail token failed', tok.status);
+        return { ok: false, why: 'mail_failed' };
+      }
+      const access = (await tok.json()).access_token || '';
+      if (!access) return { ok: false, why: 'mail_failed' };
+      const boundary = 'sokoon' + Date.now();
+      const fromHeader = fromName
+        ? '=?UTF-8?B?' + btoa(unescape(encodeURIComponent(fromName))) + '?= <' + from + '>'
+        : from;
+      const raw =
+        'From: ' + fromHeader + '\r\n' +
+        'To: ' + to + '\r\n' +
+        'Subject: =?UTF-8?B?' + btoa(unescape(encodeURIComponent(subject))) + '?=\r\n' +
+        'MIME-Version: 1.0\r\n' +
+        'Content-Type: multipart/alternative; boundary="' + boundary + '"\r\n\r\n' +
+        '--' + boundary + '\r\n' +
+        'Content-Type: text/plain; charset="UTF-8"\r\n' +
+        'Content-Transfer-Encoding: base64\r\n\r\n' +
+        btoa(unescape(encodeURIComponent(text))) + '\r\n' +
+        '--' + boundary + '\r\n' +
+        'Content-Type: text/html; charset="UTF-8"\r\n' +
+        'Content-Transfer-Encoding: base64\r\n\r\n' +
+        btoa(unescape(encodeURIComponent(html))) + '\r\n' +
+        '--' + boundary + '--';
+      const rawB64 = btoa(unescape(encodeURIComponent(raw)))
+        .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      res = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
+        method: 'POST',
+        headers: { authorization: 'Bearer ' + access, 'content-type': 'application/json' },
+        body: JSON.stringify({ raw: rawB64 }),
       });
     } else {
       return { ok: false, why: 'mail_off' };
