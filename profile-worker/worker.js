@@ -24,6 +24,36 @@ const CORS = {
 const MAX_PHOTO = 700 * 1024; // base64 characters, about 500 KB of picture
 const APP_PAGE = 'https://ghonim-dml.pages.dev/app?a=quran-rooms';
 
+/// POST /api/account/forget {id, secret} — the profile takes itself off the
+/// server: the record, the picture and its place in the directory. The secret
+/// it was published with is the whole proof, and a wrong one answers exactly
+/// like an unknown id.
+async function accountForget(req, env) {
+  let body = {};
+  try {
+    body = await req.json();
+  } catch (e) {}
+  const id = String(body.id || '').trim().toLowerCase();
+  const secret = String(body.secret || '');
+  if (!/^[a-z0-9]{6,16}$/.test(id) || secret.length < 16) {
+    return json({ error: 'forbidden' }, 403);
+  }
+  let rec = null;
+  try {
+    rec = await env.PROFILES.get('p:' + id, { type: 'json' });
+  } catch (e) {
+    rec = null;
+  }
+  if (!rec || rec.secret !== secret) return json({ error: 'forbidden' }, 403);
+  try {
+    await env.PROFILES.delete('p:' + id);
+    await idxDel(env, 'p:', 'p:' + id);
+  } catch (e) {
+    return json({ error: 'storage unavailable' }, 503);
+  }
+  return json({ ok: true, id });
+}
+
 /// ── المخزن ─────────────────────────────────────────────────────────────────
 ///
 /// Everything the app keeps — a profile, a post, a comment, a line of chat, a
@@ -246,6 +276,11 @@ export default {
     // الدردشات: the directory and the people in it. Both need a Google ID
     // token, and both answer only with the caller's own gender. The rule is
     // decided here, never on the phone.
+    // A profile deleting itself: the secret it was written with is the proof.
+    if (url.pathname === '/api/account/forget') {
+      if (req.method !== 'POST') return json({ error: 'method' }, 405);
+      return accountForget(req, env);
+    }
     if (url.pathname === '/api/account/gender') {
       if (req.method !== 'POST') return json({ error: 'method' }, 405);
       return bindGender(req, env);
