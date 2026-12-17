@@ -15,7 +15,9 @@ import { findBlocked } from './moderation.js';
 
 const CORS = {
   'access-control-allow-origin': '*',
-  'access-control-allow-headers': 'content-type',
+  // A browser sends the token in a header, and a preflight that does not name
+  // it blocks every call from the web build.
+  'access-control-allow-headers': 'content-type, authorization',
   'access-control-allow-methods': 'GET, POST, OPTIONS',
 };
 
@@ -1762,9 +1764,19 @@ function postId(at) {
 ///   all   — everyone on that wall (the default, and what every old post is)
 ///   me    — the writer alone
 ///   only  — the writer, and the people he ticked in [to], and nobody else
+/// Whether this caller wrote this post: by the profile id it carries, or by the
+/// Google account behind it when the post was written before ids were kept.
+function isWriter(me, rec) {
+  if (!me || !rec) return false;
+  if (rec.author && me.id && rec.author === me.id) return true;
+  if (rec.sub && me.sub && rec.sub === me.sub) return true;
+  return false;
+}
+
 function canSee(rec, me) {
   if (!rec || !me) return false;
   if (rec.sub && me.sub && rec.sub === me.sub) return true;
+  if (rec.author && me.id && rec.author === me.id) return true;
   const vis = rec.vis || 'all';
   if (vis === 'me') return false;
   if (vis === 'only') {
@@ -1790,7 +1802,9 @@ function postCard(rec, me, myReaction) {
         ? '/api/posts/media/' + rec.id
         : '',
     at: rec.at || 0,
-    mine: !!(me && rec.sub && rec.sub === me.sub),
+    // His own post is his by the profile id it carries: a phone that signs in
+    // with its own session has no Google sub, and its posts are still its own.
+    mine: !!(me && ((rec.author && me.id && rec.author === me.id) || (rec.sub && me.sub && rec.sub === me.sub))),
     mentions: rec.mentions || [],
     commentCount: rec.cm || 0,
     reactors: rec.reactors || [],
@@ -1969,7 +1983,7 @@ async function postDelete(req, env) {
     return json({ error: 'storage unavailable' }, 503);
   }
   if (!rec) return json({ ok: true, gone: true });
-  if (!me.sub || rec.sub !== me.sub) return json({ error: 'not yours' }, 403);
+  if (!isWriter(me, rec)) return json({ error: 'not yours' }, 403);
   try {
     await env.PROFILES.delete('post:' + id);
     await idxDel(env, 'post:', 'post:' + id);
@@ -2004,7 +2018,7 @@ async function postEdit(req, env) {
     return json({ error: 'storage unavailable' }, 503);
   }
   if (!rec) return json({ error: 'not found' }, 404);
-  if (!me.sub || rec.sub !== me.sub) return json({ error: 'not yours' }, 403);
+  if (!isWriter(me, rec)) return json({ error: 'not yours' }, 403);
   if (!text && !(rec.kind && rec.kind !== 'text')) {
     return json({ error: 'empty' }, 400);
   }
@@ -2051,7 +2065,7 @@ async function postPrivacy(req, env) {
     return json({ error: 'storage unavailable' }, 503);
   }
   if (!rec) return json({ error: 'not found' }, 404);
-  if (!me.sub || rec.sub !== me.sub) return json({ error: 'not yours' }, 403);
+  if (!isWriter(me, rec)) return json({ error: 'not yours' }, 403);
   const next = { ...rec, vis, to };
   try {
     await env.PROFILES.put('post:' + id, JSON.stringify(next));
