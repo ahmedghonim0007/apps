@@ -277,6 +277,14 @@ export default {
     // token, and both answer only with the caller's own gender. The rule is
     // decided here, never on the phone.
     // A profile deleting itself: the secret it was written with is the proof.
+    // Where the request comes from, as Cloudflare already knows it: the country
+    // code of the caller's address, and nothing else. The phone asks for it to
+    // compare against the country its own location says, and to name a person's
+    // country when no picker asks for one.
+    if (url.pathname === '/api/geo') {
+      if (req.method !== 'GET') return json({ error: 'method' }, 405);
+      return json({ cc: String(req.headers.get('cf-ipcountry') || '').toUpperCase() });
+    }
     if (url.pathname === '/api/account/forget') {
       if (req.method !== 'POST') return json({ error: 'method' }, 405);
       return accountForget(req, env);
