@@ -269,7 +269,11 @@ export default {
       return newRoom(req, env);
     }
     // The call-minute pool: one counter for the whole app.
-    if (url.pathname === '/api/cards/pool' || url.pathname === '/api/cards/issue') {
+    if (
+      url.pathname === '/api/cards/pool' ||
+      url.pathname === '/api/cards/issue' ||
+      url.pathname === '/api/cards/redeem'
+    ) {
       return env.CARDS.get(env.CARDS.idFromName('pool')).fetch(req);
     }
 
@@ -1156,6 +1160,31 @@ export class CardPool {
       renewsAt: renewsAt(),
     };
     if (url.pathname.endsWith('/pool')) return this.json(view);
+
+    if (url.pathname.endsWith('/redeem')) {
+      // يستخدم الكود مرة واحدة بس: أول واحد يدخله ياخد الدقايق، وأي حد بعده
+      // بياخد رسالة إنه مستخدم. الكود نفسه هو اللي شايل عدد الدقايق.
+      if (req.method !== 'POST') return this.json({ error: 'method' }, 405);
+      let body = {};
+      try {
+        body = await req.json();
+      } catch (e) {
+        return this.json({ error: 'json' }, 400);
+      }
+      const code = String(body.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+      if (code.length < 6) return this.json({ error: 'code' }, 400);
+      const issued = (await this.state.storage.get('codes')) || {};
+      // الكود بيتخزن بحروف وشُرَط، فبنقارن من غيرهم.
+      const key = Object.keys(issued).find((k) => k.replace(/[^A-Z0-9]/g, '') === code);
+      if (!key) return this.json({ error: 'unknown' }, 404);
+      const card = issued[key];
+      if (card.usedAt) return this.json({ error: 'used', minutes: card.minutes }, 409);
+      card.usedAt = Date.now();
+      card.usedBy = String(body.by || '');
+      issued[key] = card;
+      await this.state.storage.put('codes', issued);
+      return this.json({ ok: true, minutes: card.minutes, code: key });
+    }
 
     if (url.pathname.endsWith('/issue')) {
       if (req.method !== 'POST') return this.json({ error: 'method' }, 405);
