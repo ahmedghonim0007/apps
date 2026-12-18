@@ -11,7 +11,8 @@ jobs:
       - name: stage site
         run: |
           mkdir -p dist
-          cp index.html app.html articles.html app.js apps-data.js styles.css content.css icon.svg dist/
+          cp *.html dist/
+          cp app.js apps-data.js styles.css content.css icon.svg dist/
           cp robots.txt sitemap.xml dist/
           cp -r articles dist/articles
           cp -r guide dist/guide
