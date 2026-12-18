@@ -217,7 +217,7 @@ function renderApp() {
     return;
   }
   document.title = `${app.name} — ${STORE.name}`;
-  setMeta("description", `${app.name}: ${app.tagline}. تحميل مباشر من الموقع، مجاني، من غير إعلانات.`);
+  setMeta("description", `${app.name} — ${app.tagline}. تحميل مباشر من الموقع، مجاني، من غير إعلانات.`);
   setCanonical(`app?a=${app.slug}`);
 
   // الحالة بتيجي من الجهاز بس: مفيش localStorage ومفيش ذاكرة زيارة قديمة
