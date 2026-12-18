@@ -1205,6 +1205,28 @@ export class CardPool {
     };
     if (url.pathname.endsWith('/pool')) return this.json(view);
 
+    // The minutes a person has: kept here, next to the cards, because this is
+    // the one place that is read right after it is written. KV lags behind by
+    // up to a minute, and a call that follows a card must not wait for it.
+    if (url.pathname.endsWith('/balance')) {
+      const who = String(url.searchParams.get('id') || '');
+      const all = (await this.state.storage.get('min')) || {};
+      return this.json({ left: Math.max(0, Number(all[who]) || 0) });
+    }
+    if (url.pathname.endsWith('/spend') && req.method === 'POST') {
+      let body = {};
+      try {
+        body = await req.json();
+      } catch (e) {}
+      const who = String(body.id || '');
+      const n = Math.max(0, Math.round(Number(body.minutes) || 0));
+      const all = (await this.state.storage.get('min')) || {};
+      const left = Math.max(0, (Number(all[who]) || 0) - n);
+      all[who] = left;
+      await this.state.storage.put('min', all);
+      return this.json({ left, spent: n });
+    }
+
     if (url.pathname.endsWith('/redeem')) {
       // يستخدم الكود مرة واحدة بس: أول واحد يدخله ياخد الدقايق، وأي حد بعده
       // بياخد رسالة إنه مستخدم. الكود نفسه هو اللي شايل عدد الدقايق.
@@ -1235,7 +1257,11 @@ export class CardPool {
         who = (me && me.id) || '';
       } catch (e) {}
       if (!who) who = card.usedBy;
-      if (who) await minSet(this.env, who, (await minGet(this.env, who)) + Number(card.minutes || 0));
+      if (who) {
+        const all = (await this.state.storage.get('min')) || {};
+        all[who] = Math.max(0, Number(all[who]) || 0) + Number(card.minutes || 0);
+        await this.state.storage.put('min', all);
+      }
       return this.json({ ok: true, minutes: card.minutes, code: key });
     }
 
@@ -3037,7 +3063,7 @@ async function callNew(req, env) {
   const kind = body.kind === 'video' ? 'video' : 'voice';
   // No card, no call: the minutes live on the server, so a phone that skips the
   // code screen still cannot open a room.
-  const left = await minGet(env, me.id);
+  const left = await minLeft(env, me.id);
   // A trace of every attempt, so a call that never reaches the room can be
   // read back instead of guessed at.
   try {
@@ -3522,6 +3548,33 @@ async function callJwt(env, identity, room, name, ttl) {
   return body + '.' + b64u(sig);
 }
 
+/// The minutes live in the card object: it is written and read in the same
+/// breath when a card is redeemed, and a call that follows must see them.
+async function minLeft(env, id) {
+  try {
+    const r = await env.CARDS.get(env.CARDS.idFromName('pool'))
+      .fetch('https://cards/balance?id=' + encodeURIComponent(id));
+    const j = await r.json();
+    return Math.max(0, Number(j.left) || 0);
+  } catch (e) {
+    return minGet(env, id);
+  }
+}
+
+async function minSpend(env, id, minutes) {
+  try {
+    const r = await env.CARDS.get(env.CARDS.idFromName('pool')).fetch('https://cards/spend', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id, minutes }),
+    });
+    const j = await r.json();
+    return Math.max(0, Number(j.left) || 0);
+  } catch (e) {
+    return minSet(env, id, (await minGet(env, id)) - minutes);
+  }
+}
+
 /// Minutes a person has bought and not yet spent. The card is the only way in,
 /// so this number is the only thing that lets a call start.
 async function minGet(env, id) {
@@ -3574,7 +3627,7 @@ async function callEnd(req, env) {
   // The minutes were bought with a card, so the room spends them here: the
   // balance is what callNew reads next time, and it is the only copy.
   const spent = Math.ceil(seconds / 60);
-  const left = await minSet(env, me.id, (await minGet(env, me.id)) - spent);
+  const left = await minSpend(env, me.id, spent);
   try {
     await env.PROFILES.delete('call:' + id);
   } catch (e) {}
