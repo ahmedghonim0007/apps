@@ -1819,7 +1819,36 @@ async function chatSend(req, env) {
   } catch (e) {
     return json({ error: 'storage unavailable' }, 503);
   }
+  // إشعار للطرف التاني لو مسجّل اشتراك ويب بوش. ما بيوقّفش الإرسال لو فشل.
+  try {
+    await notifyPeer(env, to, me, text);
+  } catch (e) {}
   return json({ ok: true, id, at: now, to, text });
+}
+
+/// One push to every browser the recipient filed, carrying who wrote and what.
+/// The bot service seals it (VAPID + aes128gcm); the worker only hands it over.
+async function notifyPeer(env, toId, me, text) {
+  const subs = (await env.PROFILES.get('push:' + toId, { type: 'json' })) || [];
+  if (!Array.isArray(subs) || !subs.length) return;
+  const base = env.NOTIFY_URL || 'https://sokoon-bot.onrender.com';
+  const secret = env.NOTIFY_SECRET || '';
+  const payload = {
+    name: me.name || 'سكون',
+    body: String(text).slice(0, 140),
+    from: me.id || '',
+    icon: me.photo ? 'https://ghonim-dml.pages.dev/api/photo/' + me.id : '',
+    tag: 'chat-' + (me.id || ''),
+  };
+  await Promise.all(
+    subs.slice(0, 8).map((s) =>
+      fetch(base + '/notify', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-secret': secret },
+        body: JSON.stringify({ sub: { endpoint: s.endpoint, keys: s.keys }, payload }),
+      }).catch(() => null)
+    )
+  );
 }
 
 // ── المنشورات ───────────────────────────────────────────────────────────────
