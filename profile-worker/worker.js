@@ -3038,6 +3038,11 @@ async function callNew(req, env) {
   // No card, no call: the minutes live on the server, so a phone that skips the
   // code screen still cannot open a room.
   const left = await minGet(env, me.id);
+  // A trace of every attempt, so a call that never reaches the room can be
+  // read back instead of guessed at.
+  try {
+    await env.PROFILES.put('try:' + me.id, JSON.stringify({ at: Date.now(), left, kind }));
+  } catch (e) {}
   if (left <= 0) return json({ error: 'no_minutes' }, 402);
   const id = callId();
   const rec = { owner: me.id, kind, members: [me.id], at: Date.now() };
