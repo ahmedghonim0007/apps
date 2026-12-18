@@ -66,11 +66,11 @@ const APPS = [
     tagline: "مواهب صوتية: تلاوة وابتهال وأذان",
     icon: "warattel-icon.svg",
     category: "ديني · صوت",
-    packageId: "com.warattel.warattel",
+    packageId: "com.ahmedghonim.warattel",
     fileName: "warattel-arm64.apk",
     updated: "ديسمبر ٢٠٢٦",
     minAndroid: "أندرويد ٧ وأحدث",
-    apk: "https://github.com/ahmedghonim0007/warattel-app/releases/download/v1.0.0/warattel-1.0.0-arm64.apk",
+    apk: "https://github.com/ahmedghonim0007/warattel-app/releases/download/v1.2.0/warattel-1.2.0-arm64.apk",
     description:
       "تطبيق ورتّل — منصة للمواهب الصوتية الدينية: تلاوة قرآن، ابتهال، وأذان. سجّل مقطعك من الكاميرا أو ارفعه من المعرض، والتطبيق بيفحص الصوت والكلام والمشهد قبل النشر. ريلز عمودية بإعجاب وتعليق وحفظ ومشاركة، وبروفايل لكل موهبة بعدد مقاطعه وإعجاباته ومتابعينه. عربي بالكامل من اليمين للشمال، من غير أي موسيقى، والتطبيق بيفتح فاضي لحد ما أول موهبة تنزل مقطعها.",
     features: [
@@ -83,14 +83,17 @@ const APPS = [
       "من غير موسيقى — محتوى ديني فقط"
     ],
     whatsNew: [
-      "أول إصدار أندرويد من ورتّل (Flutter)",
-      "رفع من الكاميرا أو المعرض مع فحص قبل النشر",
-      "تصميم جديد بالكامل: زمردي وذهبي"
+      "التصميم الجديد كامل: شاشة الفيديوهات، صفحة الموهبة، والاستكشاف",
+      "التعليقات بقت صفحة كاملة، وأي اسم بيفتح صفحة صاحبه",
+      "قائمة المتابعين بالبحث، والإعجابات بقت مجموع كل الفيديوهات",
+      "تقدر تخلي صفحتك خاصة",
+      "أربع ثيمات: النظام، فاتح، غامق، وأخضر ديني",
+      "تقدر تقلب بين الكاميرا الأمامية والخلفية وإنت بتسجل"
     ],
     screenshots: [
-      { src: "shots/warattel-1-reels.png", caption: "الريلز — لسه مفيش مقاطع", alt: "شاشة الريلز" },
-      { src: "shots/warattel-2-profile.png", caption: "البروفايل", alt: "شاشة البروفايل" },
-      { src: "shots/warattel-3-upload.png", caption: "رفع مقطع", alt: "شاشة الرفع" },
+      { src: "shots/warattel-1-reels.png", caption: "الرئيسية — لسه مفيش فيديوهات", alt: "شاشة الفيديوهات" },
+      { src: "shots/warattel-2-profile.png", caption: "ملفي — المتابعين والإعجابات", alt: "شاشة الملف الشخصي" },
+      { src: "shots/warattel-3-settings.png", caption: "الإعدادات — أربع ثيمات والخصوصية", alt: "شاشة الإعدادات" },
       { src: "shots/warattel-4-explore.png", caption: "الاستكشاف", alt: "شاشة الاستكشاف" }
     ]
   }
