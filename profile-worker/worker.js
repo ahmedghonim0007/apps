@@ -28,8 +28,47 @@ const APP_PAGE = 'https://ghonim-dml.pages.dev/app?a=quran-rooms';
 /// server: the record, the picture and its place in the directory. The secret
 /// it was published with is the whole proof, and a wrong one answers exactly
 /// like an unknown id.
-async function accountForget(req, env) {
+/// إشعارات الشات: this browser's push subscription, filed under the account
+/// whose Google token signed the request. One row per person, and a person may
+/// have more than one browser.
+async function pushSubscribe(req, env, remove) {
   let body = {};
+  try {
+    body = await req.json();
+  } catch (e) {}
+  const auth = String(req.headers.get('authorization') || '');
+  const token = auth.startsWith('Bearer ') ? auth.slice(7) : '';
+  const claims = token ? await verifyIdToken(token, env) : null;
+  const uid = claims && claims.sub ? String(claims.sub) : '';
+  if (!uid) return json({ error: 'no_token' }, 401);
+  const key = 'push:' + uid;
+  let list = [];
+  try {
+    list = (await env.PROFILES.get(key, { type: 'json' })) || [];
+  } catch (e) {
+    list = [];
+  }
+  if (!Array.isArray(list)) list = [];
+  const sub = body.sub || null;
+  const endpoint = String((sub && sub.endpoint) || body.endpoint || '');
+  if (!endpoint) return json({ error: 'no_endpoint' }, 400);
+  if (remove) {
+    list = list.filter((x) => x && x.endpoint !== endpoint);
+  } else {
+    list = list.filter((x) => x && x.endpoint !== endpoint);
+    list.push({
+      endpoint,
+      keys: (sub && sub.keys) || null,
+      kind: String(body.kind || 'web'),
+      at: Date.now(),
+    });
+    if (list.length > 8) list = list.slice(-8);
+  }
+  await env.PROFILES.put(key, JSON.stringify(list));
+  return json({ ok: true, count: list.length });
+}
+
+async function accountForget(req, env) {  let body = {};
   try {
     body = await req.json();
   } catch (e) {}
@@ -289,6 +328,11 @@ export default {
       if (req.method !== 'GET') return json({ error: 'method' }, 405);
       return json({ cc: String(req.headers.get('cf-ipcountry') || '').toUpperCase() });
     }
+    if (url.pathname === '/api/push/subscribe' || url.pathname === '/api/push/unsubscribe') {
+      if (req.method !== 'POST') return json({ error: 'method' }, 405);
+      return pushSubscribe(req, env, url.pathname.endsWith('unsubscribe'));
+    }
+
     if (url.pathname === '/api/account/forget') {
       if (req.method !== 'POST') return json({ error: 'method' }, 405);
       return accountForget(req, env);
