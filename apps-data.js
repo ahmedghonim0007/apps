@@ -59,6 +59,8 @@ const APPS = [
   ,{
     slug: "warattel",
     ratingId: "warattel",
+    // ريبو جيت هاب اللي الصفحة بتقرا منه آخر إصدار وحجمه ولينك تحميله
+    repo: "warattel-app",
     webApp: "https://warattel.ahmedghonim0007.workers.dev",
     name: "ورتّل",
     tagline: "مواهب صوتية: تلاوة وابتهال وأذان",
