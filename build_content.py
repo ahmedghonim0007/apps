@@ -90,7 +90,7 @@ def article(slug, title, desc, lead, section, body, cta, related):
   </article>
 """
     return page(f"articles/{slug}.html", "../", f"{title} — تطبيقات غنيم", desc,
-                f"{BASE}/articles/{slug}.html", body_html)
+                f"{BASE}/articles/{slug}", body_html)
 
 # ---------------------------------------------------------------- 1
 article(
@@ -500,7 +500,7 @@ items = "\n".join(
 
 page("articles.html", "", "المقالات — تطبيقات غنيم",
  "مقالات ودلائل عن تطبيقات غنيم: القرآن والمواقيت والأذكار والقصص، وإزاي تثبّت التطبيقات وتستخدمها.",
- f"{BASE}/articles.html",
+ f"{BASE}/articles",
  f"""
 <div class="wrap">
   <article class="prose">
@@ -579,7 +579,7 @@ def guide(slug, name, icon, tagline, intro, inside, perms, faq, log, related):
 """
     return page(f"guide/{slug}.html", "../", f"دليل {name} — تطبيقات غنيم",
                 f"{name}: إيه اللي جواه، طريقة التثبيت، الأذونات، أسئلة شائعة، وسجل التحديثات.",
-                f"{BASE}/guide/{slug}.html", body)
+                f"{BASE}/guide/{slug}", body)
 
 guide(
  "quran-rooms", "سكون", "icon.svg",
@@ -672,8 +672,8 @@ guide(
 with open("/tmp/apps/robots.txt", "w", encoding="utf-8") as f:
     f.write("User-agent: *\nAllow: /\n\nSitemap: %s/sitemap.xml\n" % BASE)
 
-urls = [f"{BASE}/", f"{BASE}/articles.html"] + [f"{BASE}/articles/{s}.html" for s, _, _, _ in ARTS] \
-       + [f"{BASE}/guide/quran-rooms.html", f"{BASE}/guide/warattel.html"]
+urls = [f"{BASE}/", f"{BASE}/articles"] + [f"{BASE}/articles/{s}" for s, _, _, _ in ARTS] \
+       + [f"{BASE}/guide/quran-rooms", f"{BASE}/guide/warattel"]
 with open("/tmp/apps/sitemap.xml", "w", encoding="utf-8") as f:
     f.write('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n')
     for u in urls:
