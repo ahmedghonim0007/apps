@@ -112,6 +112,46 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def do_POST(self):
+        """إشعار ويب: يُرسل لعنوان اشتراك واحد.
+
+        The worker owns the subscriptions; this only carries the sealed push to
+        the browser's endpoint, because pywebpush does the VAPID signing and
+        the aes128gcm encryption that a Worker would have to hand-roll.
+        """
+        if not self.path.startswith("/notify"):
+            self.send_response(404)
+            self.end_headers()
+            return
+        if self.headers.get("x-secret", "") != os.environ.get("NOTIFY_SECRET", ""):
+            self.send_response(403)
+            self.end_headers()
+            return
+        try:
+            length = int(self.headers.get("content-length", "0"))
+            data = json.loads(self.rfile.read(length) or b"{}")
+            sub = data.get("sub") or {}
+            payload = data.get("payload") or {}
+            from pywebpush import webpush
+            webpush(
+                subscription_info=sub,
+                data=json.dumps(payload, ensure_ascii=False),
+                vapid_private_key=os.environ.get("VAPID_PRIVATE", ""),
+                vapid_claims={"sub": os.environ.get("VAPID_SUBJECT", "mailto:ahmed@ghonim-dml.pages.dev")},
+                timeout=20,
+            )
+            out = {"ok": True}
+            code = 200
+        except Exception as e:
+            out = {"ok": False, "error": repr(e)[:160]}
+            code = 500
+        body = json.dumps(out).encode()
+        self.send_response(code)
+        self.send_header("content-type", "application/json")
+        self.send_header("content-length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def log_message(self, *a):
         pass
 
