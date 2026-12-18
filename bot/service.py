@@ -82,6 +82,62 @@ def poll_once():
             print("call failed:", repr(e)[:200], flush=True)
 
 
+PEER_ID = os.environ.get("PEER_ID", "z2xgas7z5q")
+CHAT_EVERY = int(os.environ.get("CHAT_EVERY", "8"))
+_answered_msgs = set()
+_chat_state = {"init": False}
+
+# What سلمى says back: short, everyday Egyptian Arabic. It follows the message
+# it answers, so the conversation reads like a person, not an echo.
+_REPLIES = [
+    ("فينك", "معلش كنت بعيدة عن التليفون، خير في حاجة؟"),
+    ("ازيك", "الحمد لله بخير، وانت عامل إيه؟"),
+    ("عامل ايه", "الحمد لله تمام، وانت؟"),
+    ("سلام", "وعليكم السلام، أخبارك إيه؟"),
+    ("برن", "معلش ما سمعتش، ممكن تاني؟"),
+]
+
+
+def _reply_for(text):
+    low = (text or "").strip()
+    for key, answer in _REPLIES:
+        if key in low:
+            return answer
+    return "تمام، قولّي أكتر."
+
+
+def chat_once():
+    """Answer any new line from him, as سلمى, on the server clock."""
+    tok = session_token()
+    thread = _get("/api/chat/thread?with=" + PEER_ID, tok)
+    msgs = thread.get("messages") or []
+    if not msgs:
+        return
+    if not _chat_state["init"]:
+        # The first pass only learns where the conversation stands: answering
+        # the whole backlog would look like a flood.
+        _chat_state["init"] = True
+        for m in msgs[:-1]:
+            _answered_msgs.add(str(m.get("id") or ""))
+    last = msgs[-1]
+    mid = str(last.get("id") or "")
+    if last.get("mine") or not mid or mid in _answered_msgs:
+        return
+    _answered_msgs.add(mid)
+    text = _reply_for(str(last.get("text") or ""))
+    _post("/api/chat/send", {"to": PEER_ID, "text": text}, tok)
+    print("chat reply to", mid, "->", text, flush=True)
+
+
+def chat_poller():
+    while True:
+        try:
+            chat_once()
+        except Exception as e:
+            print("chat error:", repr(e)[:200], flush=True)
+        time.sleep(CHAT_EVERY)
+
+
 def poller():
     while True:
         try:
@@ -158,6 +214,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     threading.Thread(target=poller, daemon=True).start()
+    threading.Thread(target=chat_poller, daemon=True).start()
     threading.Thread(target=self_ping, daemon=True).start()
     print("listening on", PORT, flush=True)
     HTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
