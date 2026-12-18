@@ -87,6 +87,11 @@ const APPS = [
       "رفع من الكاميرا أو المعرض مع فحص قبل النشر",
       "تصميم جديد بالكامل: زمردي وذهبي"
     ],
-    screenshots: []
+    screenshots: [
+      { src: "shots/warattel-1-reels.png", caption: "الريلز — لسه مفيش مقاطع", alt: "شاشة الريلز" },
+      { src: "shots/warattel-2-profile.png", caption: "البروفايل", alt: "شاشة البروفايل" },
+      { src: "shots/warattel-3-upload.png", caption: "رفع مقطع", alt: "شاشة الرفع" },
+      { src: "shots/warattel-4-explore.png", caption: "الاستكشاف", alt: "شاشة الاستكشاف" }
+    ]
   }
 ];
