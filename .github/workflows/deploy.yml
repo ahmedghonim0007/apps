@@ -11,7 +11,10 @@ jobs:
       - name: stage site
         run: |
           mkdir -p dist
-          cp index.html app.html app.js apps-data.js styles.css icon.svg dist/
+          cp index.html app.html app.js apps-data.js styles.css content.css icon.svg dist/
+          cp robots.txt sitemap.xml dist/
+          cp -r articles dist/articles
+          cp -r guide dist/guide
           cp -r shots dist/shots
           if [ -f warattel-icon.svg ]; then cp warattel-icon.svg dist/; fi
           cp -r open dist/open

@@ -804,3 +804,6 @@ body.home .foot { margin-top: auto; padding-top: 30px; }
   font-weight: 600;
 }
 .btn-ghost:active { background: var(--surface-2); filter: none; }
+
+/* ---------- روابط الفوتر ---------- */
+.foot a { color: var(--text-2); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }

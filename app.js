@@ -87,7 +87,7 @@ function renderHome() {
     </a>`
   ).join("");
 
-  $("#foot").textContent = `© ${new Date().getFullYear()} ${STORE.name}`;
+  $("#foot").innerHTML = `© ${new Date().getFullYear()} ${STORE.name} · <a href="articles.html">المقالات</a>`;
   document.body.classList.add("fade-in");
 }
 
@@ -268,7 +268,7 @@ function renderApp() {
 
 `;
 
-  $("#foot").textContent = `© ${new Date().getFullYear()} ${STORE.name}`;
+  $("#foot").innerHTML = `© ${new Date().getFullYear()} ${STORE.name} · <a href="guide/${app.slug}.html">دليل التطبيق</a> · <a href="articles.html">المقالات</a>`;
   document.body.classList.add("fade-in");
 
   wireInstall(app);

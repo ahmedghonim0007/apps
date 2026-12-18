@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://ghonim-dml.pages.dev/sitemap.xml
