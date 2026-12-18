@@ -1227,6 +1227,15 @@ export class CardPool {
       card.usedBy = String(body.by || '');
       issued[key] = card;
       await this.state.storage.put('codes', issued);
+      // The card is the only source of call minutes: whoever redeems it gets
+      // them on the server, where callNew looks.
+      let who = '';
+      try {
+        const me = await caller(req, this.env);
+        who = (me && me.id) || '';
+      } catch (e) {}
+      if (!who) who = card.usedBy;
+      if (who) await minSet(this.env, who, (await minGet(this.env, who)) + Number(card.minutes || 0));
       return this.json({ ok: true, minutes: card.minutes, code: key });
     }
 
@@ -3026,6 +3035,10 @@ async function callNew(req, env) {
     body = await req.json();
   } catch (e) {}
   const kind = body.kind === 'video' ? 'video' : 'voice';
+  // No card, no call: the minutes live on the server, so a phone that skips the
+  // code screen still cannot open a room.
+  const left = await minGet(env, me.id);
+  if (left <= 0) return json({ error: 'no_minutes' }, 402);
   const id = callId();
   const rec = { owner: me.id, kind, members: [me.id], at: Date.now() };
   await callPut(env, id, rec);
@@ -3502,6 +3515,23 @@ async function callJwt(env, identity, room, name, ttl) {
   );
   const sig = await crypto.subtle.sign('HMAC', k, enc.encode(body));
   return body + '.' + b64u(sig);
+}
+
+/// Minutes a person has bought and not yet spent. The card is the only way in,
+/// so this number is the only thing that lets a call start.
+async function minGet(env, id) {
+  try {
+    const v = await env.PROFILES.get('min:' + id);
+    const n = Number(v);
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  } catch (e) {
+    return 0;
+  }
+}
+
+async function minSet(env, id, n) {
+  await env.PROFILES.put('min:' + id, String(Math.max(0, Math.round(n))));
+  return Math.max(0, Math.round(n));
 }
 
 async function callToken(req, env) {
