@@ -1,0 +1,12 @@
+# ملفات البيانات والأكواد تتحدّث على طول عشان المتصفح ما يعرضش نسخة قديمة
+/apps-data.js
+  Cache-Control: no-cache
+
+/app.js
+  Cache-Control: no-cache
+
+/app.html
+  Cache-Control: no-cache
+
+/index.html
+  Cache-Control: no-cache
