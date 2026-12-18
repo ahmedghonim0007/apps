@@ -1,17 +1,20 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url><loc>https://ghonim-dml.pages.dev/</loc><changefreq>monthly</changefreq></url>
-  <url><loc>https://ghonim-dml.pages.dev/articles</loc><changefreq>monthly</changefreq></url>
-  <url><loc>https://ghonim-dml.pages.dev/articles/install-apk</loc><changefreq>monthly</changefreq></url>
-  <url><loc>https://ghonim-dml.pages.dev/articles/adhkar</loc><changefreq>monthly</changefreq></url>
-  <url><loc>https://ghonim-dml.pages.dev/articles/prayer-times</loc><changefreq>monthly</changefreq></url>
-  <url><loc>https://ghonim-dml.pages.dev/articles/reciter</loc><changefreq>monthly</changefreq></url>
-  <url><loc>https://ghonim-dml.pages.dev/articles/offline</loc><changefreq>monthly</changefreq></url>
-  <url><loc>https://ghonim-dml.pages.dev/articles/mushaf</loc><changefreq>monthly</changefreq></url>
-  <url><loc>https://ghonim-dml.pages.dev/articles/adhan-ibtihalat</loc><changefreq>monthly</changefreq></url>
-  <url><loc>https://ghonim-dml.pages.dev/articles/seerah</loc><changefreq>monthly</changefreq></url>
-  <url><loc>https://ghonim-dml.pages.dev/articles/tajweed</loc><changefreq>monthly</changefreq></url>
-  <url><loc>https://ghonim-dml.pages.dev/articles/warattel</loc><changefreq>monthly</changefreq></url>
-  <url><loc>https://ghonim-dml.pages.dev/articles/why-free</loc><changefreq>monthly</changefreq></url>
-  <url><loc>https://ghonim-dml.pages.dev/guide/warattel</loc><changefreq>monthly</changefreq></url>
+  <url><loc>https://ghonim-dml.pages.dev</loc><lastmod>2026-12-19</lastmod><changefreq>monthly</changefreq><priority>1.0</priority></url>
+  <url><loc>https://ghonim-dml.pages.dev/articles</loc><lastmod>2026-12-19</lastmod><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://ghonim-dml.pages.dev/about</loc><lastmod>2026-12-19</lastmod><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://ghonim-dml.pages.dev/contact</loc><lastmod>2026-12-19</lastmod><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://ghonim-dml.pages.dev/app?a=warattel</loc><lastmod>2026-12-19</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://ghonim-dml.pages.dev/guide/warattel</loc><lastmod>2026-12-19</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://ghonim-dml.pages.dev/articles/adhan-ibtihalat</loc><lastmod>2026-12-19</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://ghonim-dml.pages.dev/articles/adhkar</loc><lastmod>2026-12-19</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://ghonim-dml.pages.dev/articles/install-apk</loc><lastmod>2026-12-19</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://ghonim-dml.pages.dev/articles/mushaf</loc><lastmod>2026-12-19</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://ghonim-dml.pages.dev/articles/offline</loc><lastmod>2026-12-19</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://ghonim-dml.pages.dev/articles/prayer-times</loc><lastmod>2026-12-19</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://ghonim-dml.pages.dev/articles/reciter</loc><lastmod>2026-12-19</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://ghonim-dml.pages.dev/articles/seerah</loc><lastmod>2026-12-19</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://ghonim-dml.pages.dev/articles/tajweed</loc><lastmod>2026-12-19</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://ghonim-dml.pages.dev/articles/warattel</loc><lastmod>2026-12-19</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://ghonim-dml.pages.dev/articles/why-free</loc><lastmod>2026-12-19</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>
 </urlset>

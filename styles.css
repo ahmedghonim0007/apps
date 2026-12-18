@@ -807,3 +807,103 @@ body.home .foot { margin-top: auto; padding-top: 30px; }
 
 /* ---------- روابط الفوتر ---------- */
 .foot a { color: var(--text-2); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+
+/* ---------- التنقل في الهيدر ---------- */
+.nav {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+}
+.nav a {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-2);
+  padding: 6px 8px;
+  border-radius: 9px;
+  white-space: nowrap;
+  transition: background-color .18s ease, color .18s ease;
+}
+.nav a:hover { background: var(--surface-2); color: var(--text); }
+.nav a[aria-current="page"] { color: var(--accent); background: var(--accent-soft); }
+
+@media (max-width: 620px) {
+  .bar-in { flex-wrap: wrap; row-gap: 0; }
+  .bar .brand { flex: 1 1 auto; }
+  .nav {
+    order: 5;
+    width: 100%;
+    justify-content: flex-start;
+    margin: 2px 0 -4px;
+  }
+  .nav a { font-size: 12px; padding: 5px 7px; }
+}
+
+/* ---------- محتوى الصفحة الرئيسية ---------- */
+.intro { padding: 22px 2px 0; }
+.intro h2 {
+  margin: 0;
+  font-size: 19px;
+  line-height: 1.5;
+  font-weight: 800;
+  letter-spacing: -.3px;
+}
+.intro p {
+  margin: 8px 0 0;
+  font-size: 14px;
+  line-height: 1.95;
+  color: var(--text-2);
+}
+.intro a { color: var(--accent); font-weight: 700; }
+
+.home-links {
+  margin-top: 34px;
+  padding-top: 22px;
+  border-top: 1px solid var(--line);
+}
+.home-links h3 {
+  margin: 0 0 10px;
+  font-size: 15px;
+  font-weight: 700;
+}
+.home-links ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.home-links li {
+  position: relative;
+  padding: 6px 16px 6px 0;
+  font-size: 14px;
+  line-height: 1.8;
+}
+.home-links li::before {
+  content: "";
+  position: absolute;
+  right: 2px;
+  top: 15px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  opacity: .85;
+}
+.home-links li a { color: var(--text-2); }
+.home-links li a:hover { color: var(--accent); }
+.home-links .more { margin: 12px 0 0; font-size: 13.5px; }
+.home-links .more a { color: var(--accent); font-weight: 700; }
+
+/* ---------- عنوان البريد في صفحة التواصل ---------- */
+.contact-mail {
+  font-size: 16px !important;
+  color: var(--text) !important;
+  background: var(--surface-2);
+  border: 1px dashed var(--line-strong);
+  border-radius: 12px;
+  padding: 14px 16px;
+  margin: 4px 2px 16px !important;
+}
+.contact-mail .ph {
+  color: var(--muted);
+  font-weight: 600;
+}

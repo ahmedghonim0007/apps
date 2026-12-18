@@ -73,9 +73,30 @@ function paintBrand() {
   if (t) t.textContent = STORE.tagline;
 }
 
+/* ---------- الميتا لكل صفحة ---------- */
+function setMeta(name, content) {
+  let el = document.querySelector(`meta[name="${name}"]`);
+  if (!el) {
+    el = document.createElement("meta");
+    el.setAttribute("name", name);
+    document.head.appendChild(el);
+  }
+  el.setAttribute("content", content);
+}
+
+function setCanonical(path) {
+  let el = document.querySelector('link[rel="canonical"]');
+  if (!el) {
+    el = document.createElement("link");
+    el.setAttribute("rel", "canonical");
+    document.head.appendChild(el);
+  }
+  el.setAttribute("href", `https://ghonim-dml.pages.dev/${path}`);
+}
+
 /* ---------- الصفحة الرئيسية ---------- */
 function renderHome() {
-  document.title = STORE.name;
+  document.title = `${STORE.name} — تطبيقات أندرويد مجانية للقرآن والمواقيت والأذكار`;
   paintBrand();
 
   $("#count").textContent = `${APPS.length} ${APPS.length === 1 ? "تطبيق" : "تطبيقات"}`;
@@ -87,7 +108,7 @@ function renderHome() {
     </a>`
   ).join("");
 
-  $("#foot").innerHTML = `© ${new Date().getFullYear()} ${STORE.name} · <a href="articles.html">المقالات</a>`;
+  $("#foot").insertAdjacentHTML("afterbegin", `© ${new Date().getFullYear()} ${STORE.name} · `);
   document.body.classList.add("fade-in");
 }
 
@@ -196,6 +217,8 @@ function renderApp() {
     return;
   }
   document.title = `${app.name} — ${STORE.name}`;
+  setMeta("description", `${app.name}: ${app.tagline}. تحميل مباشر من الموقع، مجاني، من غير إعلانات.`);
+  setCanonical(`app?a=${app.slug}`);
 
   // الحالة بتيجي من الجهاز بس: مفيش localStorage ومفيش ذاكرة زيارة قديمة
   const label = "تحميل التطبيق";
@@ -268,7 +291,7 @@ function renderApp() {
 
 `;
 
-  $("#foot").innerHTML = `© ${new Date().getFullYear()} ${STORE.name} · <a href="guide/${app.slug}.html">دليل التطبيق</a> · <a href="articles.html">المقالات</a>`;
+  $("#foot").insertAdjacentHTML("afterbegin", `© ${new Date().getFullYear()} ${STORE.name} · <a href="guide/${app.slug}.html">دليل التطبيق</a> · `);
   document.body.classList.add("fade-in");
 
   wireInstall(app);
