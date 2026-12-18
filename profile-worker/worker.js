@@ -1379,8 +1379,21 @@ async function verifyIdToken(token, env) {
     const claims = JSON.parse(new TextDecoder().decode(b64uBytes(parts[1])));
     const now = Math.floor(Date.now() / 1000);
     if (!claims || typeof claims.sub !== 'string' || !claims.sub) return null;
-    if (!(Number(claims.exp) > now)) return null;
-    if (claims.aud !== GOOGLE_AUD) return null;
+    if (!(Number(claims.exp) > now)) {
+      try { await env.PROFILES.put('gtok:last', JSON.stringify({ at: Date.now(), why: 'expired', exp: Number(claims.exp) || 0 })); } catch (e) {}
+      return null;
+    }
+    if (claims.aud !== GOOGLE_AUD) {
+      // A token from another account has to be readable when it is refused:
+      // the audience and issuer say which client it came from.
+      try {
+        await env.PROFILES.put('gtok:last', JSON.stringify({
+          at: Date.now(), aud: String(claims.aud || ''), iss: String(claims.iss || ''),
+          exp: Number(claims.exp) || 0, sub: String(claims.sub || '').slice(0, 8),
+        }));
+      } catch (e) {}
+      return null;
+    }
     if (claims.iss !== 'accounts.google.com' && claims.iss !== 'https://accounts.google.com') return null;
     return claims;
   } catch (e) {
