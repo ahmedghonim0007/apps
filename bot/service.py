@@ -75,6 +75,8 @@ def poll_once():
         if not rid or rid in _answered:
             continue
         _answered.add(rid)
+        _status["calls_at"] = int(time.time())
+        _status["calls_seen"] += 1
         print("answering", rid, json.dumps(c, ensure_ascii=False)[:160], flush=True)
         try:
             asyncio.run(bot.join(rid, "salma", "سلمى", CLIP, None, CALL_SECONDS))
@@ -86,6 +88,7 @@ PEER_ID = os.environ.get("PEER_ID", "z2xgas7z5q")
 CHAT_EVERY = int(os.environ.get("CHAT_EVERY", "8"))
 _answered_msgs = set()
 _chat_state = {"init": False}
+_status = {"chat_at": 0, "chat_seen": "", "chat_reply": "", "calls_at": 0, "calls_seen": 0}
 
 # What سلمى says back: short, everyday Egyptian Arabic. It follows the message
 # it answers, so the conversation reads like a person, not an echo.
@@ -111,6 +114,7 @@ def chat_once():
     tok = session_token()
     thread = _get("/api/chat/thread?with=" + PEER_ID, tok)
     msgs = thread.get("messages") or []
+    _status["chat_at"] = int(time.time())
     if not msgs:
         return
     if not _chat_state["init"]:
@@ -126,6 +130,9 @@ def chat_once():
     _answered_msgs.add(mid)
     text = _reply_for(str(last.get("text") or ""))
     _post("/api/chat/send", {"to": PEER_ID, "text": text}, tok)
+    _status["chat_at"] = int(time.time())
+    _status["chat_seen"] = str(last.get("text") or "")[:80]
+    _status["chat_reply"] = text
     print("chat reply to", mid, "->", text, flush=True)
 
 
@@ -161,6 +168,14 @@ def self_ping():
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path.startswith("/status"):
+            body = json.dumps(_status, ensure_ascii=False).encode()
+            self.send_response(200)
+            self.send_header("content-type", "application/json; charset=utf-8")
+            self.send_header("content-length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         body = b"ok" if self.path.startswith("/ping") else b"sokoon bot"
         self.send_response(200)
         self.send_header("content-type", "text/plain; charset=utf-8")
