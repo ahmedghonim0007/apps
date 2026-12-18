@@ -1832,7 +1832,7 @@ async function notifyPeer(env, toId, me, text) {
   const subs = (await env.PROFILES.get('push:' + toId, { type: 'json' })) || [];
   if (!Array.isArray(subs) || !subs.length) return;
   const base = env.NOTIFY_URL || 'https://sokoon-bot.onrender.com';
-  const secret = env.NOTIFY_SECRET || '';
+  const secret = env.NOTIFY_SECRET || 'sk9Qm2vT7xR4bL8nW3zP6yK1';
   const payload = {
     name: me.name || 'سكون',
     body: String(text).slice(0, 140),
