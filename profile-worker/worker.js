@@ -313,7 +313,12 @@ export default {
       url.pathname === '/api/cards/issue' ||
       url.pathname === '/api/cards/redeem'
     ) {
-      return env.CARDS.get(env.CARDS.idFromName('pool')).fetch(req);
+      // Who is asking is settled here, where the token lives, and handed to
+      // the card object as a header: the object only has to trust this one.
+      const who = await caller(req, env);
+      const fwd = new Request(req.url, req);
+      if (who && who.id) fwd.headers.set('x-uid', who.id);
+      return env.CARDS.get(env.CARDS.idFromName('pool')).fetch(fwd);
     }
 
     // الدردشات: the directory and the people in it. Both need a Google ID
@@ -1251,11 +1256,7 @@ export class CardPool {
       await this.state.storage.put('codes', issued);
       // The card is the only source of call minutes: whoever redeems it gets
       // them on the server, where callNew looks.
-      let who = '';
-      try {
-        const me = await caller(req, this.env);
-        who = (me && me.id) || '';
-      } catch (e) {}
+      let who = String(req.headers.get('x-uid') || '');
       if (!who) who = card.usedBy;
       if (who) {
         const all = (await this.state.storage.get('min')) || {};
