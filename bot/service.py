@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""سكون: خدمة صغيرة بتخلّي سلمى ترد على المكالمات ٢٤ ساعة.
+
+A tiny web service for a free host (Render). Two things run inside it:
+
+  * an HTTP server with /ping, so the host sees traffic and keeps the service
+    awake (the free plan sleeps a web service after 15 idle minutes);
+  * a poller that asks the app's server every few seconds whether anyone is
+    calling سلمى, and when a call appears it joins that room, says a short line
+    and listens.
+
+Secrets come from the environment only: LIVEKIT_URL, LIVEKIT_KEY,
+LIVEKIT_SECRET, SALMA_ID, SALMA_SECRET, PROFILE_BASE.
+"""
+import asyncio
+import json
+import os
+import threading
+import time
+import urllib.request
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+import bot
+
+PROFILE_BASE = os.environ.get("PROFILE_BASE", "https://quran-rooms-profile.ahmedghonim0007.workers.dev").rstrip("/")
+SALMA_ID = os.environ.get("SALMA_ID", "")
+SALMA_SECRET = os.environ.get("SALMA_SECRET", "")
+CLIP = os.environ.get("CLIP", "clip.wav")
+POLL_SECONDS = int(os.environ.get("POLL_SECONDS", "5"))
+CALL_SECONDS = int(os.environ.get("CALL_SECONDS", "60"))
+PORT = int(os.environ.get("PORT", "8080"))
+SELF_URL = os.environ.get("RENDER_EXTERNAL_URL", "").rstrip("/")
+
+_token = {"value": "", "at": 0.0}
+_answered = set()
+
+
+def _post(path, body, token=None):
+    data = json.dumps(body).encode()
+    headers = {"content-type": "application/json", "user-agent": "sokoon-bot/1.0"}
+    if token:
+        headers["authorization"] = "Bearer " + token
+    req = urllib.request.Request(PROFILE_BASE + path, data=data, headers=headers)
+    with urllib.request.urlopen(req, timeout=20) as r:
+        return json.loads(r.read().decode() or "{}")
+
+
+def _get(path, token):
+    req = urllib.request.Request(PROFILE_BASE + path, headers={
+        "authorization": "Bearer " + token, "user-agent": "sokoon-bot/1.0"})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        return json.loads(r.read().decode() or "{}")
+
+
+def session_token():
+    """A fresh session token, minted from سلمى's device secret."""
+    now = time.time()
+    if _token["value"] and now - _token["at"] < 600:
+        return _token["value"]
+    if not SALMA_ID or not SALMA_SECRET:
+        raise RuntimeError("SALMA_ID / SALMA_SECRET are not set")
+    tok = _post("/api/device/session", {"id": SALMA_ID, "secret": SALMA_SECRET}).get("token", "")
+    if not tok:
+        raise RuntimeError("no session token")
+    _token["value"] = tok
+    _token["at"] = now
+    return tok
+
+
+def poll_once():
+    tok = session_token()
+    calls = _get("/api/calls/mine", tok).get("calls") or []
+    for c in calls:
+        rid = str(c.get("id") or "")
+        if not rid or rid in _answered:
+            continue
+        _answered.add(rid)
+        print("answering", rid, json.dumps(c, ensure_ascii=False)[:160], flush=True)
+        try:
+            asyncio.run(bot.join(rid, "salma", "سلمى", CLIP, None, CALL_SECONDS))
+        except Exception as e:  # keep the service alive whatever happens
+            print("call failed:", repr(e)[:200], flush=True)
+
+
+def poller():
+    while True:
+        try:
+            poll_once()
+        except Exception as e:
+            print("poll error:", repr(e)[:200], flush=True)
+        time.sleep(POLL_SECONDS)
+
+
+def self_ping():
+    """Our own /ping every ten minutes: traffic keeps the free host awake."""
+    while True:
+        time.sleep(600)
+        if not SELF_URL:
+            continue
+        try:
+            urllib.request.urlopen(SELF_URL + "/ping", timeout=30).read()
+        except Exception as e:
+            print("self-ping failed:", repr(e)[:120], flush=True)
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = b"ok" if self.path.startswith("/ping") else b"sokoon bot"
+        self.send_response(200)
+        self.send_header("content-type", "text/plain; charset=utf-8")
+        self.send_header("content-length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *a):
+        pass
+
+
+def main():
+    threading.Thread(target=poller, daemon=True).start()
+    threading.Thread(target=self_ping, daemon=True).start()
+    print("listening on", PORT, flush=True)
+    HTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
+
+
+if __name__ == "__main__":
+    main()
