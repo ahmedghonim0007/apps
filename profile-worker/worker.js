@@ -3566,10 +3566,14 @@ async function callEnd(req, env) {
   if (!rec) return json({ error: 'no_call' }, 404);
   if (rec.owner !== me.id) return json({ error: 'not_owner' }, 403);
   const seconds = Math.max(0, Math.min(60 * 60 * 6, Math.floor(Number(body.seconds) || 0)));
+  // The minutes were bought with a card, so the room spends them here: the
+  // balance is what callNew reads next time, and it is the only copy.
+  const spent = Math.ceil(seconds / 60);
+  const left = await minSet(env, me.id, (await minGet(env, me.id)) - spent);
   try {
     await env.PROFILES.delete('call:' + id);
   } catch (e) {}
-  return json({ id, seconds });
+  return json({ id, seconds, minutes: spent, left });
 }
 
 /// The open rooms this phone was put in, so a friend sees the call waiting for
