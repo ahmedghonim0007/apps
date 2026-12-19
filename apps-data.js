@@ -34,6 +34,15 @@ const APPS = [
       "واجهة عربية بالكامل من اليمين للشمال",
       "من غير موسيقى — محتوى ديني فقط"
     ],
+    screenshots: [
+      { src: "shots/warattel-1-reels.png", caption: "الريلز — تبويبات لك · أتابعه · المجتمع", alt: "شاشة الريلز" },
+      { src: "shots/warattel-6-landscape.png", caption: "فيديو عريض كامل مع زر شاشة كاملة", alt: "فيديو عريض" },
+      { src: "shots/warattel-7-comments.png", caption: "التعليقات — شيت من تحت", alt: "شاشة التعليقات" },
+      { src: "shots/warattel-2-profile.png", caption: "ملفي — المتابعين والإعجابات", alt: "شاشة الملف الشخصي" },
+      { src: "shots/warattel-3-notifications.png", caption: "الإشعارات", alt: "شاشة الإشعارات" },
+      { src: "shots/warattel-4-upload.png", caption: "رفع مقطع جديد", alt: "شاشة الرفع" },
+      { src: "shots/warattel-5-talents.png", caption: "المواهب", alt: "شاشة المواهب" }
+    ],
     whatsNew: [
       "فوق في الريلز: تبويبات لك · أتابعه · المجتمع، والخط تحت التبويب اللي انت واقف عليه",
       "الفيديو العريض بيظهر كامل في نص الشاشة، وفوقه زر «شاشة كاملة» بيفتحه على الشاشة كلها",
