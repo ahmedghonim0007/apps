@@ -199,7 +199,15 @@ function storeFor(env) {
       method: 'POST',
       body: JSON.stringify(payload || {}),
     });
-    if (!r.ok) throw new Error('store ' + op + ' ' + r.status);
+    if (!r.ok) {
+      let why = '';
+      try {
+        why = (await r.text()).slice(0, 240);
+      } catch (e) {
+        why = '';
+      }
+      throw new Error('store ' + op + ' ' + r.status + ' ' + why);
+    }
     return r.json();
   };
   const decode = (raw, opts) => {
@@ -622,7 +630,7 @@ async function publish(req, env) {
     await env.PROFILES.put(key, JSON.stringify(rec));
     await idxAdd(env, 'p:', key);
   } catch (e) {
-    return json({ error: 'storage unavailable' }, 503);
+    return json({ error: 'storage unavailable', why: String((e && e.message) || e).slice(0, 240) }, 503);
   }
   if (sub && rec.gender) {
     try {
