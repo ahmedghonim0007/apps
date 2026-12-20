@@ -3254,6 +3254,15 @@ async function accountPut(env, email, rec) {
 /// One send, one provider. The free tier is the point: Brevo first, Mailjet if
 /// that is what is configured. No provider configured means the code cannot be
 /// delivered, and the caller is told so plainly instead of being left waiting.
+/// Base64 of a UTF-8 string. The old escape/unescape trick is not available in
+/// the worker runtime, so the bytes are built by hand.
+function b64utf8(str) {
+  const bytes = new TextEncoder().encode(str);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+
 async function sendCodeMail(env, to, code) {
   const from = env.MAIL_FROM || '';
   const fromName = env.MAIL_FROM_NAME || 'سكون';
@@ -3329,24 +3338,24 @@ async function sendCodeMail(env, to, code) {
       if (!access) return { ok: false, why: 'mail_failed' };
       const boundary = 'sokoon' + Date.now();
       const fromHeader = fromName
-        ? '=?UTF-8?B?' + btoa(unescape(encodeURIComponent(fromName))) + '?= <' + from + '>'
+        ? '=?UTF-8?B?' + b64utf8(fromName) + '?= <' + from + '>'
         : from;
       const raw =
         'From: ' + fromHeader + '\r\n' +
         'To: ' + to + '\r\n' +
-        'Subject: =?UTF-8?B?' + btoa(unescape(encodeURIComponent(subject))) + '?=\r\n' +
+        'Subject: =?UTF-8?B?' + b64utf8(subject) + '?=\r\n' +
         'MIME-Version: 1.0\r\n' +
         'Content-Type: multipart/alternative; boundary="' + boundary + '"\r\n\r\n' +
         '--' + boundary + '\r\n' +
         'Content-Type: text/plain; charset="UTF-8"\r\n' +
         'Content-Transfer-Encoding: base64\r\n\r\n' +
-        btoa(unescape(encodeURIComponent(text))) + '\r\n' +
+        b64utf8(text) + '\r\n' +
         '--' + boundary + '\r\n' +
         'Content-Type: text/html; charset="UTF-8"\r\n' +
         'Content-Transfer-Encoding: base64\r\n\r\n' +
-        btoa(unescape(encodeURIComponent(html))) + '\r\n' +
+        b64utf8(html) + '\r\n' +
         '--' + boundary + '--';
-      const rawB64 = btoa(unescape(encodeURIComponent(raw)))
+      const rawB64 = b64utf8(raw)
         .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
       res = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
         method: 'POST',
