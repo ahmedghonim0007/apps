@@ -213,7 +213,13 @@ function renderApp() {
   paintBrand();
 
   if (!app) {
-    $("#app").innerHTML = `<div class="empty">التطبيق مش موجود. <a href="index.html" style="color:var(--accent)">ارجع للمتجر</a></div>`;
+    const whatsNew = Array.isArray(app.whatsNew) && app.whatsNew.length
+    ? `<div class="card block" id="whatsNew"><h3>الجديد في هذا الإصدار</h3><ul>${app.whatsNew
+        .map((w) => `<li>${w}</li>`)
+        .join("")}</ul></div>`
+    : "";
+
+  $("#app").innerHTML = `<div class="empty">التطبيق مش موجود. <a href="index.html" style="color:var(--accent)">ارجع للمتجر</a></div>`;
     return;
   }
   document.title = `${app.name} — ${STORE.name}`;
@@ -265,6 +271,8 @@ function renderApp() {
       <p class="hint over-old">يُثبَّت فوق النسخة القديمة دون إلغاء التثبيت.</p>
       <p class="fine" id="stateNote">الحالة بتتحدد لما التحميل يخلص وترجع للصفحة.</p>
     </div>
+
+    ${whatsNew}
 
     ${gallery}
 
