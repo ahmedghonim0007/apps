@@ -3392,6 +3392,15 @@ async function sendCode(env, email, rec) {
 
 /// POST /api/account/signup {email, password}
 async function accountSignup(req, env) {
+  try {
+    return await accountSignupInner(req, env);
+  } catch (e) {
+    // عشان السبب يبان في الرد بدل صفحة ١١٠١ الصامتة.
+    return json({ error: 'signup_threw', why: String(e).slice(0, 200) }, 500);
+  }
+}
+
+async function accountSignupInner(req, env) {
   let body = {};
   try {
     body = await req.json();
