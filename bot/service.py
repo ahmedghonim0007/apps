@@ -26,7 +26,7 @@ PROFILE_BASE = os.environ.get("PROFILE_BASE", "https://quran-rooms-profile.ahmed
 SALMA_ID = os.environ.get("SALMA_ID", "")
 SALMA_SECRET = os.environ.get("SALMA_SECRET", "")
 CLIP = os.environ.get("CLIP", "clip.wav")
-POLL_SECONDS = int(os.environ.get("POLL_SECONDS", "5"))
+POLL_SECONDS = int(os.environ.get("POLL_SECONDS", "30"))
 CALL_SECONDS = int(os.environ.get("CALL_SECONDS", "60"))
 PORT = int(os.environ.get("PORT", "8080"))
 SELF_URL = os.environ.get("RENDER_EXTERNAL_URL", "").rstrip("/")
@@ -85,7 +85,7 @@ def poll_once():
 
 
 PEER_ID = os.environ.get("PEER_ID", "z2xgas7z5q")
-CHAT_EVERY = int(os.environ.get("CHAT_EVERY", "8"))
+CHAT_EVERY = int(os.environ.get("CHAT_EVERY", "30"))
 _answered_msgs = set()
 _chat_state = {"init": False}
 _status = {"chat_at": 0, "chat_seen": "", "chat_reply": "", "calls_at": 0, "calls_seen": 0}
