@@ -213,13 +213,7 @@ function renderApp() {
   paintBrand();
 
   if (!app) {
-    const whatsNew = Array.isArray(app.whatsNew) && app.whatsNew.length
-    ? `<div class="card block" id="whatsNew"><h3>الجديد في هذا الإصدار</h3><ul>${app.whatsNew
-        .map((w) => `<li>${w}</li>`)
-        .join("")}</ul></div>`
-    : "";
-
-  $("#app").innerHTML = `<div class="empty">التطبيق مش موجود. <a href="index.html" style="color:var(--accent)">ارجع للمتجر</a></div>`;
+    $("#app").innerHTML = `<div class="empty">التطبيق مش موجود. <a href="index.html" style="color:var(--accent)">ارجع للمتجر</a></div>`;
     return;
   }
   document.title = `${app.name} — ${STORE.name}`;
@@ -244,6 +238,12 @@ function renderApp() {
            )
            .join("")}</div>
        </div>`
+    : "";
+
+  const whatsNew = Array.isArray(app.whatsNew) && app.whatsNew.length
+    ? `<div class="card block" id="whatsNew"><h3>الجديد في هذا الإصدار</h3><ul>${app.whatsNew
+        .map((w) => `<li>${w}</li>`)
+        .join("")}</ul></div>`
     : "";
 
   $("#app").innerHTML = `
