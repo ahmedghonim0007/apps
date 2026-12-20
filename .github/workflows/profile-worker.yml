@@ -23,6 +23,9 @@ jobs:
           LIVEKIT_API_SECRET: ${{ secrets.LIVEKIT_API_SECRET }}
           LIVEKIT_URL: ${{ secrets.LIVEKIT_URL }}
           SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
+          MAIL_CLIENT_ID: ${{ secrets.MAIL_CLIENT_ID }}
+          MAIL_CLIENT_SECRET: ${{ secrets.MAIL_CLIENT_SECRET }}
+          MAIL_REFRESH_TOKEN: ${{ secrets.MAIL_REFRESH_TOKEN }}
         run: |
           set -e
           npm i -g wrangler@3 > /dev/null 2>&1
@@ -47,6 +50,11 @@ jobs:
           # signed in with Google. Set from the repository secret, never written
           # in the repository.
           echo "$SESSION_SECRET" | wrangler secret put SESSION_SECRET --config profile-worker/wrangler.toml
+          # بريد سكون: بيبعت كود التأكيد من جيميل أحمد نفسه بمفاتيح OAuth، وبتتخزن
+          # كأسرار على الوركر ومش بتتكتب في المستودع.
+          echo "$MAIL_CLIENT_ID" | wrangler secret put MAIL_CLIENT_ID --config profile-worker/wrangler.toml
+          echo "$MAIL_CLIENT_SECRET" | wrangler secret put MAIL_CLIENT_SECRET --config profile-worker/wrangler.toml
+          echo "$MAIL_REFRESH_TOKEN" | wrangler secret put MAIL_REFRESH_TOKEN --config profile-worker/wrangler.toml
           wrangler deploy --config profile-worker/wrangler.toml
           sleep 5
           curl -fsS "https://quran-rooms-profile.ahmedghonim0007.workers.dev/health" && echo " <- health"

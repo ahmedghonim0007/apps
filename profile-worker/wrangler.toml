@@ -3,6 +3,14 @@ main = "worker.js"
 compatibility_date = "2025-01-01"
 workers_dev = true
 
+# بريد أكواد التسجيل: من جيميل أحمد نفسه عن طريق Gmail API. المفاتيح أسرار
+# على الوركر، واللي هنا بس اللي مش سر.
+[vars]
+MAIL_PROVIDER = "gmail"
+MAIL_FROM = "ahmedghonim0007@gmail.com"
+MAIL_FROM_NAME = "سكون"
+MAIL_SEND_ENABLED = "true"
+
 # The KV id is filled in by the deploy workflow, which looks the namespace up by
 # title and only creates it the first time.
 [[kv_namespaces]]
