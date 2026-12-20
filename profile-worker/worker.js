@@ -126,6 +126,22 @@ export class Store {
       const v = await st.get(String(body.k || ''));
       return json({ v: v === undefined ? null : v });
     }
+    if (op === 'getmany') {
+      const list = Array.isArray(body.k) ? body.k.map((x) => String(x)) : [];
+      const out = {};
+      if (!list.length) return json({ v: out });
+      let got = null;
+      try {
+        got = await st.get(list);
+      } catch (e) {
+        got = null;
+      }
+      for (const k of list) {
+        const v = got && typeof got.get === 'function' ? got.get(k) : undefined;
+        out[k] = v === undefined ? null : v;
+      }
+      return json({ v: out });
+    }
     if (op === 'put') {
       const k = String(body.k || '');
       if (!k) return json({ error: 'bad key' }, 400);
@@ -245,6 +261,41 @@ function storeFor(env) {
         }
       }
       return decode(raw, opts);
+    },
+    async getMany(keys, opts) {
+      const list = (keys || []).map((k) => String(k));
+      const out = {};
+      if (!list.length) return out;
+      let got = null;
+      try {
+        got = (await call('getmany', { k: list })).v || {};
+      } catch (e) {
+        got = null;
+      }
+      const missing = [];
+      for (const k of list) {
+        const raw = got ? got[k] : null;
+        if (raw === null || raw === undefined) missing.push(k);
+        else out[k] = decode(raw, opts);
+      }
+      for (const k of missing) {
+        let raw = null;
+        try {
+          raw = await env.PROFILES.get(k);
+        } catch (e) {
+          raw = null;
+        }
+        if (raw === null || raw === undefined) continue;
+        out[k] = decode(raw, opts);
+        if (String(raw).length <= STORE_VALUE_MAX) {
+          try {
+            await call('put', { k, v: raw });
+          } catch (e) {
+            // A copy that failed only costs one more KV read next time.
+          }
+        }
+      }
+      return out;
     },
     async put(k, v) {
       const str = typeof v === 'string' ? v : String(v);
@@ -1706,17 +1757,18 @@ async function chatPeople(req, env) {
 
   const keys = await idxRead(env, 'p:');
   if (!keys) return json({ error: 'storage unavailable', why: 'index' }, 503);
+  let recs = {};
+  try {
+    recs = await env.PROFILES.getMany(keys, { type: 'json' });
+  } catch (e) {
+    recs = {};
+  }
   const people = [];
   for (const name of keys) {
     const id = String(name || '').slice(2);
     if (!id) continue;
     if (me.id && id === me.id) continue;
-    let rec = null;
-    try {
-      rec = await env.PROFILES.get(name, { type: 'json' });
-    } catch (e) {
-      continue;
-    }
+    const rec = recs[name];
     if (!rec || !rec.name) continue;
     // The gender check is the whole point: a record of the other gender is
     // never put in the answer.
@@ -1802,14 +1854,15 @@ async function chatThread(req, env) {
   // The newest page, so a long conversation opens at its end instead of at its
   // beginning. The key prefix is the stamp, so the index is already in order.
   const page = keys.slice(-THREAD_PAGE);
+  let got = {};
+  try {
+    got = await env.PROFILES.getMany(page, { type: 'json' });
+  } catch (e) {
+    got = {};
+  }
   const messages = [];
   for (const name of page) {
-    let m = null;
-    try {
-      m = await env.PROFILES.get(name, { type: 'json' });
-    } catch (e) {
-      continue;
-    }
+    const m = got[name];
     if (!m || typeof m.text !== 'string' || typeof m.from !== 'string') continue;
     const at = Number(m.at) || 0;
     if (since && at <= since) continue;
@@ -2141,14 +2194,15 @@ async function postWall(req, env) {
   const keys = await idxRead(env, 'post:');
   if (!keys) return json({ error: 'storage unavailable', why: 'index' }, 503);
   const page = keys.slice(-WALL_PAGE);
+  let recs = {};
+  try {
+    recs = await env.PROFILES.getMany(page, { type: 'json' });
+  } catch (e) {
+    recs = {};
+  }
   const posts = [];
   for (const name of page) {
-    let rec = null;
-    try {
-      rec = await env.PROFILES.get(name, { type: 'json' });
-    } catch (e) {
-      continue;
-    }
+    const rec = recs[name];
     if (!rec || rec.gender !== me.gender) continue;
     if (!canSee(rec, me)) continue;
     if (since && (rec.at || 0) <= since) continue;
