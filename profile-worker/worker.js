@@ -1814,7 +1814,7 @@ async function caller(req, env) {
     }
     if (!rec || !rec.secret) return null;
     const now = Date.now();
-    if (!rec.at || now - rec.at > 60000) {
+    if (!rec.at || now - rec.at > 600000) {
       try {
         await env.PROFILES.put('p:' + sess.id, JSON.stringify({ ...rec, at: now }));
       } catch (e) {}
