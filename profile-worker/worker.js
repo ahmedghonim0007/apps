@@ -575,6 +575,23 @@ export default {
       return json({ ok: !still, had: had !== null && had !== undefined, free: !still });
     }
 
+    // فحص سريع: الأوبجكت بيرد ولا الحصة لسه خالصة؟
+    if (url.pathname === '/api/admin/store-check') {
+      const tok = url.searchParams.get('token') || '';
+      const okTok =
+        (env.SESSION_SECRET && tok === String(env.SESSION_SECRET)) ||
+        (env.MAIL_CLIENT_SECRET && tok === String(env.MAIL_CLIENT_SECRET));
+      if (!okTok) return json({ error: 'forbidden' }, 403);
+      const started = Date.now();
+      try {
+        const store = storeFor(env);
+        await store.get('probe:none');
+        return json({ ok: true, ms: Date.now() - started });
+      } catch (e) {
+        return json({ ok: false, why: String(e).slice(0, 200), ms: Date.now() - started }, 503);
+      }
+    }
+
     if (url.pathname === '/health') return new Response('ok');
 
     // مرة واحدة: الحسابات اللي اتكتبت في الأوبجكت ترجع KV، عشان تسجيل الدخول
