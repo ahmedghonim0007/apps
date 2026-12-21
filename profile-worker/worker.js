@@ -323,6 +323,136 @@ function storeFor(env) {
   };
 }
 
+/// نفس الواجهة الأربعة، بس على D1: الجدول kv بديل مباشر لمفاتيح الـKV، وحصته
+/// المجانية أوسع بكتير من الأوبجكت (٥ مليون صف قراءة و١٠٠ ألف كتابة في اليوم).
+function d1For(env) {
+  const db = env.DB;
+  const kv = env.PROFILES;
+  let ready = false;
+  const ensure = async () => {
+    if (ready) return;
+    await db
+      .prepare('CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT, at INTEGER)')
+      .run();
+    ready = true;
+  };
+  const decode = (raw, opts) => {
+    if (raw === null || raw === undefined) return null;
+    if (opts && opts.type === 'json') {
+      try {
+        return JSON.parse(raw);
+      } catch (e) {
+        return null;
+      }
+    }
+    return raw;
+  };
+  const kvFallback = async (k) => {
+    try {
+      return await kv.get(k);
+    } catch (e) {
+      return null;
+    }
+  };
+  return {
+    async get(k, opts) {
+      const key = String(k);
+      await ensure();
+      const row = await db.prepare('SELECT v FROM kv WHERE k = ?1').bind(key).first();
+      if (row && row.v !== null && row.v !== undefined) return decode(row.v, opts);
+      const raw = await kvFallback(key);
+      if (raw === null || raw === undefined) return null;
+      if (String(raw).length <= STORE_VALUE_MAX) {
+        try {
+          await this.put(key, raw);
+        } catch (e) {}
+      }
+      return decode(raw, opts);
+    },
+    async getMany(keys, opts) {
+      const list = (keys || []).map((k) => String(k));
+      const out = {};
+      if (!list.length) return out;
+      await ensure();
+      for (let i = 0; i < list.length; i += 40) {
+        const chunk = list.slice(i, i + 40);
+        const marks = chunk.map((_, n) => '?' + (n + 1)).join(',');
+        let rows = [];
+        try {
+          const r = await db
+            .prepare('SELECT k, v FROM kv WHERE k IN (' + marks + ')')
+            .bind(...chunk)
+            .all();
+          rows = r.results || [];
+        } catch (e) {
+          rows = [];
+        }
+        const got = {};
+        for (const row of rows) got[row.k] = row.v;
+        for (const k of chunk) {
+          if (got[k] !== undefined && got[k] !== null) out[k] = decode(got[k], opts);
+        }
+      }
+      for (const k of list) {
+        if (out[k] !== undefined) continue;
+        const raw = await kvFallback(k);
+        if (raw === null || raw === undefined) continue;
+        out[k] = decode(raw, opts);
+        if (String(raw).length <= STORE_VALUE_MAX) {
+          try {
+            await this.put(k, raw);
+          } catch (e) {}
+        }
+      }
+      return out;
+    },
+    async put(k, v) {
+      const key = String(k);
+      const str = typeof v === 'string' ? v : String(v);
+      if (str.length > STORE_VALUE_MAX) {
+        await kv.put(key, str);
+        return;
+      }
+      await ensure();
+      await db
+        .prepare(
+          'INSERT INTO kv (k, v, at) VALUES (?1, ?2, ?3) ' +
+            'ON CONFLICT(k) DO UPDATE SET v = ?2, at = ?3',
+        )
+        .bind(key, str, Date.now())
+        .run();
+    },
+    async delete(k) {
+      const key = String(k);
+      await ensure();
+      try {
+        await db.prepare('DELETE FROM kv WHERE k = ?1').bind(key).run();
+      } catch (e) {}
+      try {
+        await kv.delete(key);
+      } catch (e) {}
+    },
+    async list(opts) {
+      const prefix = (opts && opts.prefix) || '';
+      const limit = Math.max(1, Math.min(5000, (opts && opts.limit) || 1000));
+      await ensure();
+      const r = await db
+        .prepare('SELECT k FROM kv WHERE k LIKE ?1 ORDER BY k LIMIT ?2')
+        .bind(prefix.replace(/[%_]/g, (c) => '\\' + c) + '%', limit)
+        .all();
+      return {
+        keys: (r.results || []).map((x) => ({ name: x.k })),
+        list_complete: true,
+      };
+    },
+  };
+}
+
+/// السوشيال على D1 لو موجود، وإلا على الأوبجكت زي الأول.
+function socialFor(env) {
+  return env.DB ? d1For(env) : storeFor(env);
+}
+
 /// The first request in a fresh isolate moves whatever KV still holds into the
 /// object, once. The object remembers it with its own marker, so a restart
 /// costs one round trip and nothing else.
@@ -348,7 +478,7 @@ const isKvKey = (k) => KV_ONLY.some((p) => String(k).startsWith(p));
 function withStore(env) {
   if (!env || !env.STORE || env.__withStore) return env;
   const kv = env.PROFILES;
-  const store = storeFor(env);
+  const store = socialFor(env);
   const shim = Object.create(env);
   shim.PROFILES = {
     get: (k, o) => (isKvKey(k) ? kv.get(k, o) : store.get(k, o)),
@@ -377,6 +507,55 @@ export default {
     await ensureSeed(env);
     const url = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
+    // مرة واحدة: كل اللي في الأوبجكت يتنقل D1.
+    if (url.pathname === '/api/admin/social-to-d1') {
+      if (req.method !== 'POST') return json({ error: 'method' }, 405);
+      let b = {};
+      try {
+        b = await req.json();
+      } catch (e) {}
+      const tok = String(b.token || '');
+      const okTok =
+        (env.SESSION_SECRET && tok === String(env.SESSION_SECRET)) ||
+        (env.MAIL_CLIENT_SECRET && tok === String(env.MAIL_CLIENT_SECRET));
+      if (!okTok) return json({ error: 'forbidden' }, 403);
+      if (!env.DB) return json({ error: 'no_d1' }, 503);
+      const object = storeFor(env);
+      const d1 = d1For(env);
+      let seen = 0;
+      let moved = 0;
+      let skipped = 0;
+      let failed = 0;
+      try {
+        const res = await object.list({ prefix: '', limit: 10000 });
+        for (const item of res.keys || []) {
+          const name = item && item.name ? item.name : item;
+          seen++;
+          if (isKvKey(name)) {
+            skipped++;
+            continue;
+          }
+          try {
+            const raw = await object.get(name);
+            if (raw === null || raw === undefined) {
+              skipped++;
+              continue;
+            }
+            await d1.put(name, raw);
+            moved++;
+          } catch (e) {
+            failed++;
+          }
+        }
+      } catch (e) {
+        return json(
+          { error: 'store_unavailable', why: String(e).slice(0, 160), seen, moved, skipped, failed },
+          503,
+        );
+      }
+      return json({ ok: true, seen, moved, skipped, failed });
+    }
+
     // مسح حساب تجريبي عشان الإيميل يفضل حر للتسجيل الحقيقي.
     if (url.pathname === '/api/admin/account-delete') {
       if (req.method !== 'POST') return json({ error: 'method' }, 405);

@@ -11,6 +11,12 @@ MAIL_FROM = "ahmedghonim0007@gmail.com"
 MAIL_FROM_NAME = "سكون"
 MAIL_SEND_ENABLED = "true"
 
+# السوشيال على D1: نفس مفاتيح الـKV بس في جدول، وحصته المجانية أوسع بكتير.
+[[d1_databases]]
+binding = "DB"
+database_name = "sokoon-social"
+database_id = "REPLACE_D1_ID"
+
 # The KV id is filled in by the deploy workflow, which looks the namespace up by
 # title and only creates it the first time.
 [[kv_namespaces]]

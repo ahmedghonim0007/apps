@@ -40,6 +40,16 @@ jobs:
           test -n "$ID"
           echo "namespace: $ID"
           sed -i "s/REPLACE_KV_ID/$ID/" profile-worker/wrangler.toml
+          # قاعدة D1 للسوشيال: بتتعمل أول مرة وبعدها بنجيب الـid بتاعها.
+          D1API="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database"
+          DBID=$(curl -fsS -H "$AUTH" "$D1API?per_page=100" | jq -r '.result[]? | select(.name=="sokoon-social") | .uuid' | head -1)
+          if [ -z "$DBID" ]; then
+            DBID=$(curl -fsS -H "$AUTH" -H 'content-type: application/json' \
+              -d '{"name":"sokoon-social"}' "$D1API" | jq -r '.result.uuid // empty')
+          fi
+          test -n "$DBID"
+          echo "d1: $DBID"
+          sed -i "s/REPLACE_D1_ID/$DBID/" profile-worker/wrangler.toml
           grep -A2 kv_namespaces profile-worker/wrangler.toml
           # The call service's own keys live as worker secrets, never in the
           # repository and never in a chat.
