@@ -448,8 +448,125 @@ function d1For(env) {
   };
 }
 
-/// السوشيال على D1 لو موجود، وإلا على الأوبجكت زي الأول.
+/// نفس الواجهة، بس على سوبابيز: جدول kv في قاعدة بيانات مجانية حصتها بالحجم مش
+/// بعدد الطلبات، فالحيطة والشات ما يقفوش لما رقم الطلبات يعدّي.
+function supabaseFor(env) {
+  const base = String(env.SUPABASE_URL || '').replace(/\/+$/, '') + '/rest/v1/kv';
+  const key = String(env.SUPABASE_KEY || '');
+  const kv = env.PROFILES;
+  const heads = { apikey: key, authorization: 'Bearer ' + key };
+  const decode = (raw, opts) => {
+    if (raw === null || raw === undefined) return null;
+    if (opts && opts.type === 'json') {
+      try {
+        return JSON.parse(raw);
+      } catch (e) {
+        return null;
+      }
+    }
+    return raw;
+  };
+  const q = (s) => encodeURIComponent(String(s));
+  const kvFallback = async (k) => {
+    try {
+      return await kv.get(k);
+    } catch (e) {
+      return null;
+    }
+  };
+  const self = {
+    async get(k, opts) {
+      const key0 = String(k);
+      const r = await fetch(base + '?k=eq.' + q(key0) + '&select=v', { headers: heads });
+      if (!r.ok) throw new Error('supabase get ' + r.status);
+      const rows = await r.json();
+      if (rows && rows.length && rows[0].v !== null) return decode(rows[0].v, opts);
+      const raw = await kvFallback(key0);
+      if (raw === null || raw === undefined) return null;
+      if (String(raw).length <= STORE_VALUE_MAX) {
+        try {
+          await self.put(key0, raw);
+        } catch (e) {}
+      }
+      return decode(raw, opts);
+    },
+    async getMany(keys, opts) {
+      const list = (keys || []).map((k) => String(k));
+      const out = {};
+      if (!list.length) return out;
+      for (let i = 0; i < list.length; i += 60) {
+        const chunk = list.slice(i, i + 60);
+        const inside = chunk.map((k) => '"' + k.replace(/"/g, '\\"') + '"').join(',');
+        const r = await fetch(base + '?k=in.(' + q(inside) + ')&select=k,v', { headers: heads });
+        if (!r.ok) throw new Error('supabase getmany ' + r.status);
+        const rows = (await r.json()) || [];
+        for (const row of rows) {
+          if (row && row.v !== null && row.v !== undefined) out[row.k] = decode(row.v, opts);
+        }
+      }
+      for (const k of list) {
+        if (out[k] !== undefined) continue;
+        const raw = await kvFallback(k);
+        if (raw === null || raw === undefined) continue;
+        out[k] = decode(raw, opts);
+        if (String(raw).length <= STORE_VALUE_MAX) {
+          try {
+            await self.put(k, raw);
+          } catch (e) {}
+        }
+      }
+      return out;
+    },
+    async put(k, v) {
+      const key0 = String(k);
+      const str = typeof v === 'string' ? v : String(v);
+      if (str.length > STORE_VALUE_MAX) {
+        await kv.put(key0, str);
+        return;
+      }
+      const r = await fetch(base, {
+        method: 'POST',
+        headers: {
+          ...heads,
+          'content-type': 'application/json',
+          prefer: 'resolution=merge-duplicates,return=minimal',
+        },
+        body: JSON.stringify([{ k: key0, v: str, at: Date.now() }]),
+      });
+      if (!r.ok) throw new Error('supabase put ' + r.status);
+    },
+    async delete(k) {
+      const key0 = String(k);
+      try {
+        const r = await fetch(base + '?k=eq.' + q(key0), { method: 'DELETE', headers: heads });
+        if (!r.ok) throw new Error('supabase delete ' + r.status);
+      } catch (e) {}
+      try {
+        await kv.delete(key0);
+      } catch (e) {}
+    },
+    async list(opts) {
+      const prefix = (opts && opts.prefix) || '';
+      const limit = Math.max(1, Math.min(5000, (opts && opts.limit) || 1000));
+      const pat = prefix.replace(/[%_]/g, (c) => '\\' + c) + '%';
+      const r = await fetch(
+        base + '?k=like.' + q(pat) + '&select=k&limit=' + limit + '&order=k.asc',
+        { headers: heads },
+      );
+      if (!r.ok) throw new Error('supabase list ' + r.status);
+      const rows = (await r.json()) || [];
+      return { keys: rows.map((x) => ({ name: x.k })), list_complete: true };
+    },
+  };
+  return self;
+}
+
+/// السوشيال على سوبابيز بس لما المفتاح يتحول: SOCIAL_BACKEND=supabase. لحد ما
+/// الدليل يكمّل، الحيطة والشات على الأوبجكت زي ما هم.
 function socialFor(env) {
+  if (String(env.SOCIAL_BACKEND || '') === 'supabase' && env.SUPABASE_URL && env.SUPABASE_KEY) {
+    return supabaseFor(env);
+  }
   return env.DB ? d1For(env) : storeFor(env);
 }
 
@@ -502,6 +619,53 @@ export default {
     await ensureSeed(env);
     const url = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
+    // مرة واحدة: كل اللي في الأوبجكت يتنقل سوبابيز.
+    if (url.pathname === '/api/admin/social-to-supabase') {
+      if (req.method !== 'POST') return json({ error: 'method' }, 405);
+      let b = {};
+      try {
+        b = await req.json();
+      } catch (e) {}
+      const tok = String(b.token || '');
+      const okTok =
+        (env.SESSION_SECRET && tok === String(env.SESSION_SECRET)) ||
+        (env.MAIL_CLIENT_SECRET && tok === String(env.MAIL_CLIENT_SECRET));
+      if (!okTok) return json({ error: 'forbidden' }, 403);
+      if (!env.SUPABASE_URL || !env.SUPABASE_KEY) return json({ error: 'no_supabase' }, 503);
+      const object = storeFor(env);
+      const supa = supabaseFor(env);
+      let seen = 0;
+      let moved = 0;
+      let skipped = 0;
+      let failed = 0;
+      let firstError = '';
+      try {
+        const res = await object.list({ prefix: '', limit: 10000 });
+        for (const item of res.keys || []) {
+          const name = item && item.name ? item.name : item;
+          seen++;
+          try {
+            const raw = await object.get(name);
+            if (raw === null || raw === undefined) {
+              skipped++;
+              continue;
+            }
+            await supa.put(name, raw);
+            moved++;
+          } catch (e) {
+            failed++;
+            if (!firstError) firstError = String(e).slice(0, 120);
+          }
+        }
+      } catch (e) {
+        return json(
+          { error: 'store_unavailable', why: String(e).slice(0, 160), seen, moved, skipped, failed },
+          503,
+        );
+      }
+      return json({ ok: true, seen, moved, skipped, failed, firstError });
+    }
+
     // مرة واحدة: كل اللي في الأوبجكت يتنقل D1.
     if (url.pathname === '/api/admin/social-to-d1') {
       if (req.method !== 'POST') return json({ error: 'method' }, 405);

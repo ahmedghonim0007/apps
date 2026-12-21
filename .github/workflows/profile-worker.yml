@@ -26,6 +26,8 @@ jobs:
           MAIL_CLIENT_ID: ${{ secrets.MAIL_CLIENT_ID }}
           MAIL_CLIENT_SECRET: ${{ secrets.MAIL_CLIENT_SECRET }}
           MAIL_REFRESH_TOKEN: ${{ secrets.MAIL_REFRESH_TOKEN }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
         run: |
           set -e
           npm i -g wrangler@3 > /dev/null 2>&1
@@ -69,6 +71,9 @@ jobs:
           echo "$MAIL_CLIENT_ID" | wrangler secret put MAIL_CLIENT_ID --config profile-worker/wrangler.toml
           echo "$MAIL_CLIENT_SECRET" | wrangler secret put MAIL_CLIENT_SECRET --config profile-worker/wrangler.toml
           echo "$MAIL_REFRESH_TOKEN" | wrangler secret put MAIL_REFRESH_TOKEN --config profile-worker/wrangler.toml
+          # سوبابيز: الحيطة والشات على قاعدة حصتها بالحجم مش بعدد الطلبات.
+          echo "$SUPABASE_URL" | wrangler secret put SUPABASE_URL --config profile-worker/wrangler.toml
+          echo "$SUPABASE_KEY" | wrangler secret put SUPABASE_KEY --config profile-worker/wrangler.toml
           wrangler deploy --config profile-worker/wrangler.toml
           sleep 5
           curl -fsS "https://quran-rooms-profile.ahmedghonim0007.workers.dev/health" && echo " <- health"
