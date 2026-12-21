@@ -377,6 +377,30 @@ export default {
     await ensureSeed(env);
     const url = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
+    // مسح حساب تجريبي عشان الإيميل يفضل حر للتسجيل الحقيقي.
+    if (url.pathname === '/api/admin/account-delete') {
+      if (req.method !== 'POST') return json({ error: 'method' }, 405);
+      let b = {};
+      try {
+        b = await req.json();
+      } catch (e) {}
+      const tok = String(b.token || '');
+      const okTok =
+        (env.SESSION_SECRET && tok === String(env.SESSION_SECRET)) ||
+        (env.MAIL_CLIENT_SECRET && tok === String(env.MAIL_CLIENT_SECRET));
+      if (!okTok) return json({ error: 'forbidden' }, 403);
+      const email = normEmail(b.email);
+      if (!email) return json({ error: 'bad email' }, 400);
+      const store = storeFor(env);
+      const had = await env.PROFILES.get('a:' + email);
+      await env.PROFILES.delete('a:' + email);
+      try {
+        await store.delete('a:' + email);
+      } catch (e) {}
+      const still = await env.PROFILES.get('a:' + email);
+      return json({ ok: !still, had: had !== null && had !== undefined, free: !still });
+    }
+
     if (url.pathname === '/health') return new Response('ok');
 
     // مرة واحدة: الحسابات اللي اتكتبت في الأوبجكت ترجع KV، عشان تسجيل الدخول
