@@ -11,7 +11,7 @@ MAIL_FROM = "ahmedghonim0007@gmail.com"
 MAIL_FROM_NAME = "سكون"
 MAIL_SEND_ENABLED = "true"
 # وين الحيطة والشات: object أو supabase. بيتحول بعد ما الدليل يكمّل.
-SOCIAL_BACKEND = "object"
+SOCIAL_BACKEND = "supabase"
 
 # السوشيال على D1: نفس مفاتيح الـKV بس في جدول، وحصته المجانية أوسع بكتير.
 [[d1_databases]]
