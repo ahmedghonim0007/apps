@@ -535,6 +535,31 @@ function supabaseFor(env) {
       });
       if (!r.ok) throw new Error('supabase put ' + r.status);
     },
+    async putMany(entries) {
+      const rows = [];
+      const now = Date.now();
+      for (const pair of entries) {
+        const k = String(pair[0]);
+        const v = typeof pair[1] === 'string' ? pair[1] : String(pair[1]);
+        if (v.length > STORE_VALUE_MAX) {
+          await kv.put(k, v);
+          continue;
+        }
+        rows.push({ k, v, at: now });
+      }
+      if (!rows.length) return 0;
+      const r = await fetch(base, {
+        method: 'POST',
+        headers: {
+          ...heads,
+          'content-type': 'application/json',
+          prefer: 'resolution=merge-duplicates,return=minimal',
+        },
+        body: JSON.stringify(rows),
+      });
+      if (!r.ok) throw new Error('supabase putmany ' + r.status);
+      return rows.length;
+    },
     async delete(k) {
       const key0 = String(k);
       try {
@@ -639,21 +664,36 @@ export default {
       let skipped = 0;
       let failed = 0;
       let firstError = '';
+      const skip = Math.max(0, Number(b.skip) || 0);
+      const take = Math.max(1, Math.min(200, Number(b.take) || 200));
       try {
         const res = await object.list({ prefix: '', limit: 10000 });
-        for (const item of res.keys || []) {
-          const name = item && item.name ? item.name : item;
-          seen++;
+        const all = (res.keys || []).map((x) => (x && x.name ? x.name : x));
+        const keys = all.slice(skip, skip + take);
+        seen = keys.length;
+        // دفععة واحدة: قراءة واحدة من الأوبجكت وكتابة واحدة لسوبابيز، عشان حدود
+        // الطلبات الفرعية في الـWorker المجاني.
+        for (let i = 0; i < keys.length; i += 25) {
+          const chunk = keys.slice(i, i + 25);
+          let got = {};
           try {
-            const raw = await object.get(name);
-            if (raw === null || raw === undefined) {
+            got = await object.getMany(chunk);
+          } catch (e) {
+            got = {};
+          }
+          const pairs = [];
+          for (const k of chunk) {
+            const v = got[k];
+            if (v === null || v === undefined) {
               skipped++;
               continue;
             }
-            await supa.put(name, raw);
-            moved++;
+            pairs.push([k, v]);
+          }
+          try {
+            moved += await supa.putMany(pairs);
           } catch (e) {
-            failed++;
+            failed += pairs.length;
             if (!firstError) firstError = String(e).slice(0, 120);
           }
         }
