@@ -338,11 +338,35 @@ async function ensureSeed(env) {
   }
 }
 
-/// The environment the handlers see, with the store standing in for KV.
+/// الحساب لوحده على KV: طلب الكود وتسجيل الدخول ما يقفوش لو حصة الأوبجكت خلصت.
+/// الباقي — البروفايل والحيطة والشات — على الأوبجكت زي ما هو.
+const KV_ONLY = ['a:', 'rl:'];
+const isKvKey = (k) => KV_ONLY.some((p) => String(k).startsWith(p));
+
+/// The environment the handlers see, with the store standing in for KV, except
+/// for the account keys.
 function withStore(env) {
   if (!env || !env.STORE || env.__withStore) return env;
+  const kv = env.PROFILES;
+  const store = storeFor(env);
   const shim = Object.create(env);
-  shim.PROFILES = storeFor(env);
+  shim.PROFILES = {
+    get: (k, o) => (isKvKey(k) ? kv.get(k, o) : store.get(k, o)),
+    getMany: async (ks, o) => {
+      const keys = (ks || []).map((k) => String(k));
+      const out = {};
+      const social = keys.filter((k) => !isKvKey(k));
+      if (social.length) Object.assign(out, await store.getMany(social, o));
+      for (const k of keys.filter(isKvKey)) {
+        const v = await kv.get(k, o);
+        if (v !== null && v !== undefined) out[k] = v;
+      }
+      return out;
+    },
+    put: (k, v, o) => (isKvKey(k) ? kv.put(k, v, o) : store.put(k, v, o)),
+    delete: (k) => (isKvKey(k) ? kv.delete(k) : store.delete(k)),
+    list: (o) => store.list(o),
+  };
   shim.__withStore = true;
   return shim;
 }
@@ -354,6 +378,44 @@ export default {
     const url = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
     if (url.pathname === '/health') return new Response('ok');
+
+    // مرة واحدة: الحسابات اللي اتكتبت في الأوبجكت ترجع KV، عشان تسجيل الدخول
+    // وطلب الكود ما يقعوش مع السوشيال.
+    if (url.pathname === '/api/admin/accounts-to-kv') {
+      if (req.method !== 'POST') return json({ error: 'method' }, 405);
+      let b = {};
+      try {
+        b = await req.json();
+      } catch (e) {}
+      if (!env.SESSION_SECRET || String(b.token || '') !== String(env.SESSION_SECRET)) {
+        return json({ error: 'forbidden' }, 403);
+      }
+      const store = storeFor(env);
+      let seen = 0;
+      let moved = 0;
+      let failed = 0;
+      try {
+        const res = await store.list({ prefix: 'a:', limit: 1000 });
+        for (const item of res.keys || []) {
+          const name = item && item.name ? item.name : item;
+          seen++;
+          try {
+            const raw = await store.get(name);
+            if (raw === null || raw === undefined) continue;
+            await env.PROFILES.put(name, raw);
+            moved++;
+          } catch (e) {
+            failed++;
+          }
+        }
+      } catch (e) {
+        return json(
+          { error: 'store_unavailable', why: String(e).slice(0, 160), seen, moved, failed },
+          503,
+        );
+      }
+      return json({ ok: true, seen, moved, failed });
+    }
 
     if (url.pathname === '/api/publish') {
       if (req.method !== 'POST') return json({ error: 'method' }, 405);
