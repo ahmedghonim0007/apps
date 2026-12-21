@@ -458,19 +458,14 @@ function socialFor(env) {
 /// costs one round trip and nothing else.
 let seedTried = false;
 async function ensureSeed(env) {
-  if (seedTried || !env || !env.STORE) return;
-  seedTried = true;
-  try {
-    const stub = env.STORE.get(env.STORE.idFromName('social'));
-    await stub.fetch('https://store/seed', { method: 'POST', body: '{}' });
-  } catch (e) {
-    seedTried = false;
-  }
+  // البذرة اتعملت خلاص، وكل مفتاح ناقص في الأوبجكت بيتقرا من الـKV أول مرة
+  // لوحده (storeFor.get). فالسطر ده كان بيكلم الأوبجكت في كل isolate من غير داعي.
+  return;
 }
 
 /// الحساب لوحده على KV: طلب الكود وتسجيل الدخول ما يقفوش لو حصة الأوبجكت خلصت.
 /// الباقي — البروفايل والحيطة والشات — على الأوبجكت زي ما هو.
-const KV_ONLY = ['a:', 'rl:'];
+const KV_ONLY = ['a:', 'rl:', 'wc:'];
 const isKvKey = (k) => KV_ONLY.some((p) => String(k).startsWith(p));
 
 /// The environment the handlers see, with the store standing in for KV, except
@@ -2458,6 +2453,21 @@ async function postWall(req, env) {
   const url = new URL(req.url);
   const since = Math.max(0, Number(url.searchParams.get('since')) || 0);
 
+  // الحيطة الكاملة بتتحفظ في KV لدقيقتين ونص: كل اللي فاتح التطبيق بيسأل كل
+  // دقيقة، والرد بيبقى من غير أي طلب للأوبجكت. الطلب اللي بيجيب الجديد بس
+  // (since) بيمر على الأوبجكت زي ما هو.
+  const wallKey = 'wc:' + me.gender;
+  if (!since) {
+    try {
+      const hit = await env.PROFILES.get(wallKey);
+      if (hit) {
+        return new Response(hit, {
+          headers: { ...CORS, 'content-type': 'application/json; charset=utf-8' },
+        });
+      }
+    } catch (e) {}
+  }
+
   const keys = await idxRead(env, 'post:');
   if (!keys) return json({ error: 'storage unavailable', why: 'index' }, 503);
   const page = keys.slice(-WALL_PAGE);
@@ -2468,21 +2478,39 @@ async function postWall(req, env) {
     recs = {};
   }
   const posts = [];
+  const visible = [];
   for (const name of page) {
     const rec = recs[name];
     if (!rec || rec.gender !== me.gender) continue;
     if (!canSee(rec, me)) continue;
     if (since && (rec.at || 0) <= since) continue;
-    let mine = '';
+    visible.push(rec);
+  }
+  // رد فعل كل بوست يتقرا مع بعضه في طلب واحد بدل طلب لكل بوست: الحيطة كانت
+  // بتاكل من حصة الأوبجكت بعدد المنشورات في كل قراءة.
+  let mine = {};
+  if (visible.length) {
+    const prKeys = visible.map((rec) => 'pr:' + rec.id + ':' + me.sub);
     try {
-      mine = (await env.PROFILES.get('pr:' + rec.id + ':' + me.sub)) || '';
+      mine = await env.PROFILES.getMany(prKeys);
     } catch (e) {
-      mine = '';
+      mine = {};
     }
-    posts.push(postCard(rec, me, mine));
+  }
+  for (const rec of visible) {
+    const my = mine['pr:' + rec.id + ':' + me.sub] || '';
+    posts.push(postCard(rec, me, my));
   }
   posts.reverse();
-  return json({ gender: me.gender, count: posts.length, posts });
+  const body = JSON.stringify({ gender: me.gender, count: posts.length, posts });
+  if (!since) {
+    try {
+      await env.PROFILES.put(wallKey, body, { expirationTtl: 150 });
+    } catch (e) {}
+  }
+  return new Response(body, {
+    headers: { ...CORS, 'content-type': 'application/json; charset=utf-8' },
+  });
 }
 
 /// POST /api/posts/delete {post} — his own post, taken off the wall. The
