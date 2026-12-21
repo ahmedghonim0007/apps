@@ -387,9 +387,11 @@ export default {
       try {
         b = await req.json();
       } catch (e) {}
-      if (!env.SESSION_SECRET || String(b.token || '') !== String(env.SESSION_SECRET)) {
-        return json({ error: 'forbidden' }, 403);
-      }
+      const tok = String(b.token || '');
+      const okTok =
+        (env.SESSION_SECRET && tok === String(env.SESSION_SECRET)) ||
+        (env.MAIL_CLIENT_SECRET && tok === String(env.MAIL_CLIENT_SECRET));
+      if (!okTok) return json({ error: 'forbidden' }, 403);
       const store = storeFor(env);
       let seen = 0;
       let moved = 0;
