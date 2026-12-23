@@ -21,6 +21,7 @@ jobs:
           cp -r open dist/open
           if [ -f 14-icon-quran-rooms.png ]; then cp 14-icon-quran-rooms.png dist/; fi
           if [ -f polingo-icon.png ]; then cp polingo-icon.png dist/; fi
+          if [ -f include-icon.png ]; then cp include-icon.png dist/; fi
           cp -r .well-known dist/.well-known
           cp _headers dist/_headers
       - uses: cloudflare/wrangler-action@v3
