@@ -174,7 +174,7 @@ const APPS = [
     ratingId: "include",
     repo: "include-releases",
     name: "include",
-    tagline: "شات ذكي بيرد عليك نص وصوت — مجاني بالكامل",
+    tagline: "شات ذكي بيرد عليك على طول — مجاني بالكامل",
     icon: "include-icon.png",
     category: "أدوات · ذكاء اصطناعي",
     packageId: "com.ghonim.include",
