@@ -198,9 +198,8 @@ const APPS = [
       "إصلاح الاتصال ورسائل الخطأ بقت توضح السبب"
     ],
     screenshots: [
-      { src: "shots/include-1-chat.png", caption: "الشات — رد نصي وزرار صوت لكل رسالة", alt: "شاشة الشات" },
-      { src: "shots/include-2-settings.png", caption: "الإعدادات — اللغة والنطق والمفاتيح", alt: "شاشة الإعدادات" },
-      { src: "shots/include-3-addkey.png", caption: "إضافة مفتاح جديد", alt: "شاشة إضافة مفتاح" }
+      { src: "shots/include-1-chat.png", caption: "الشات — رد نصي على طول", alt: "شاشة الشات" },
+      { src: "shots/include-2-settings.png", caption: "الإعدادات — اللغة ومسح المحادثة", alt: "شاشة الإعدادات" }
     ]
   }
 ];
