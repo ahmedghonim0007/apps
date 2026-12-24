@@ -2456,7 +2456,9 @@ const POST_IMAGE_MAX = 1300000; // base64 characters, about 950 KB of picture
 // 32 kbps mono is what the app records: about 240 KB a minute, so a five-minute
 // note is about 1.2 MB, and 1.7 M of base64 is the ceiling here.
 const POST_VOICE_MAX = 1700000;
-const POST_VIDEO_MAX = 6000000; // about 4.4 MB of video
+// فيديو الريلز: دقيقة واحدة من كاميرا الموبايل. ١٦ مليون حرف بيس٦٤ حواليها
+// ١٢ ميجا فيديو، وده اللي الـKV الواحد بيستحمله بأمان.
+const POST_VIDEO_MAX = 16000000; // about 12 MB of video
 const WALL_PAGE = 40;
 const REACTION_IDS = ['like', 'love', 'heart', 'laugh', 'sad', 'angry'];
 
