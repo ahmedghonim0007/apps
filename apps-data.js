@@ -206,7 +206,7 @@ const APPS = [
     repo: "coach-game",
     name: "لعبة المدرب",
     tagline: "ملعب كرة قدم ثلاثي الأبعاد بجرافيك خفيف على كل الأجهزة",
-    icon: "coach-game-icon.png",
+    icon: "shots/coach-icon.png",
     category: "رياضة · ألعاب",
     packageId: "com.ghonim.coachgame",
     fileName: "coach-game-v0.10.apk",
