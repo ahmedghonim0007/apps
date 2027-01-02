@@ -209,10 +209,10 @@ const APPS = [
     icon: "shots/coach-icon.png",
     category: "رياضة · ألعاب",
     packageId: "com.ghonim.coachgame",
-    fileName: "coach-game-v0.10.apk",
+    fileName: "coach-game.apk",
     updated: "يناير ٢٠٢٧",
     minAndroid: "أندرويد ٨ وأحدث",
-    apk: "https://github.com/ahmedghonim0007/coach-game/releases/download/v0.10/coach-game-v0.10.apk",
+    apk: "https://github.com/ahmedghonim0007/coach-game/releases/latest/download/coach-game.apk",
     description:
       "لعبة كرة قدم ثلاثية الأبعاد بمنظر كاميرا جانبي زي ألعاب الكورة الكبيرة. الملعب كامل بأبعاده الحقيقية، ١١ لاعب ضد ١١، مدرجات وجمهور ومرمى بشبكة، وشمس وظل بيتحركوا على النجيلة. فيه ٣ كاميرات تختار منها بزر، وزرار توقف متابعة الكورة أو ترجّعها. نسخة تجريبية بتركز على الشكل والكاميرا والأداء، واللعب نفسه جاي بعد كده.",
     features: [
